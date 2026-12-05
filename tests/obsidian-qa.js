@@ -1,7 +1,7 @@
 // Execute inside Obsidian's dev renderer with only fictitious content.
 void (async () => {
   const state = globalThis.__postQuantumCipherQA = { step: 'checking vault' };
-  const conversionOnly = globalThis.__postQuantumConversionOnly === true;
+  const markdownMenuOnly = globalThis.__postQuantumMarkdownMenuOnly === true;
   const wait = async (label, condition, timeout = 8000) => {
     state.step = label;
     const stop = Date.now() + timeout;
@@ -21,29 +21,33 @@ void (async () => {
     );
     const id = 'just-simple-post-quantum-cipher';
     const viewType = id + '-note';
-    const phrase = 'QA-ds7!F$2';
+    const phrase = 'QA-fixture-pass-0123';
+    expect(app.viewRegistry.getTypeByExtension('md_') === viewType, 'The plugin did not register the .md_ extension');
+    expect(app.viewRegistry.getTypeByExtension('mdx') !== viewType, 'The plugin still registers .mdx');
     const warnsAboutPassphrase = form => {
       const notice = form.querySelector('.jsvault-passphrase-warning');
       return notice?.textContent.includes('you cannot open the encrypted file') &&
         notice.textContent.includes('Neither Obsidian nor this plugin saves it or can recover it');
     };
-    if (!conversionOnly) {
+    if (!markdownMenuOnly) {
       const title = 'Just Simple Post Quantum Notes QA ' + Date.now();
       const marker = 'JSPQ-QA-fictitious-0eade91b';
       const disk = () => app.vault.adapter.readBinary(state.path);
       expect(app.commands.executeCommandById(id + ':create-note'), 'Command unavailable');
       const form = await wait('creation modal', () => [...document.querySelectorAll('.modal form.jsvault-form')].at(-1));
       expect(warnsAboutPassphrase(form), 'Missing passphrase loss warning at creation');
+      expect(form.textContent.includes('six or more words at random') && form.textContent.includes('try guesses offline'),
+        'Missing passphrase strength guidance');
       const [name, first, second] = form.querySelectorAll('input');
       expect(first.getBoundingClientRect().height >= 50 && parseFloat(getComputedStyle(first).fontSize) >= 24,
         'Creation passphrase field is not large');
       name.value = title;
-      first.value = second.value = '123456789';
+      first.value = second.value = phrase.slice(0, -1);
       form.requestSubmit(form.querySelector('button[type="submit"]'));
-      expect(form.querySelector('[role="status"]').textContent.includes('at least 10 characters'), 'Nine characters were accepted');
+      expect(form.querySelector('[role="status"]').textContent.includes('at least 20 characters'), 'Nineteen characters were accepted');
       first.value = second.value = phrase;
       form.requestSubmit(form.querySelector('button[type="submit"]'));
-      const file = await wait('encrypted .mdx file exists', () => app.vault.getFileByPath(title + '.mdx'), 30000);
+      const file = await wait('encrypted .md_ file exists', () => app.vault.getFileByPath(title + '.md_'), 40000);
       state.path = 'Pruebas/' + file.name;
       await app.fileManager.renameFile(file, state.path);
       const leaf = await wait('encrypted file opened in custom view', () => app.workspace
@@ -107,17 +111,88 @@ void (async () => {
       await wait('saved content can reopen', () => {
         const text = here('.cm-content')?.textContent;
         return text?.includes(marker) && text.includes('more typing');
-      }, 30000);
-      await view.lock();
+      }, 40000);
+
+      const store = view.store;
+      const click = label => {
+        const button = [...view.contentEl.querySelectorAll('button')].find(item => item.textContent === label);
+        expect(button, `Missing ${label} button`);
+        button.click();
+      };
+      const append = text => {
+        const editor = view.session.editor;
+        editor.dispatch({ changes: { from: editor.state.doc.length, insert: text } });
+      };
+      const beforeFailure = Buffer.from(await disk());
+      let releaseWrite;
+      const blockedWrite = new Promise(resolve => { releaseWrite = resolve; });
+      let attempts = 0;
+      try {
+        view.store = {
+          read: path => store.read(path),
+          async save() {
+            attempts++;
+            await blockedWrite;
+            throw new Error('Simulated test write failure');
+          },
+        };
+        append('\nJSPQ-test-retry');
+        click('Save & lock');
+        await wait('save and lock awaits the write', () => attempts === 1 && view.session?.locking);
+        expect(here('.cm-editor') && !here('form'), 'The editor locked before the write finished');
+        releaseWrite();
+        await wait('lock remains open after both writes fail', () => view.session?.saveFailed && !view.session.locking);
+        expect(attempts === 2, 'The failed save did not attempt exactly one recovery copy');
+        expect(view.session.dirty && here('.cm-content').textContent.includes('JSPQ-test-retry'), 'Unsaved changes were lost');
+        expect(here('[role="status"]').textContent.includes('auto-lock is paused'), 'Missing persistent write warning');
+        expect(Buffer.from(await disk()).equals(beforeFailure), 'Failed writes modified the original');
+
+        view.store = store;
+        click('Save & lock');
+        await wait('locking succeeds on retry', () => !view.session && here('form'));
+        await unlock();
+        await wait('retried changes are readable', () => here('.cm-content')?.textContent.includes('JSPQ-test-retry'), 40000);
+
+        const recoveredWrites = [];
+        view.store = {
+          read: path => store.read(path),
+          async save(path, ...args) {
+            if (path === state.path) throw new Error('Simulated test replacement failure');
+            await store.save(path, ...args);
+            recoveredWrites.push(path);
+          },
+        };
+        const beforeRecovery = Buffer.from(await disk());
+        append('\nJSPQ-test-recovery');
+        click('Save changes');
+        const recoveryPath = await wait('encrypted recovery copy is available', () => view.session?.recoveryPath);
+        append('\nJSPQ-test-recovery-followup');
+        click('Save & lock');
+        await wait('lock confirms the recovery copy', () => !view.session && here('form'));
+        expect(recoveredWrites.length === 2 && recoveredWrites.every(path => path === recoveryPath),
+          'Additional saves did not reuse the encrypted recovery copy');
+        expect(here('.jsvault-warning').textContent.includes(recoveryPath), 'The locked view lost the recovery path');
+        expect(Buffer.from(await disk()).equals(beforeRecovery), 'Recovery changed the original');
+        const recovery = await wait('recovery file is indexed', () => app.vault.getFileByPath(recoveryPath));
+        const recoveredBytes = Buffer.from(await app.vault.adapter.readBinary(recovery.path));
+        expect(recoveredBytes.subarray(0, 7).toString() === 'JSPQCIP' && !recoveredBytes.includes('JSPQ-test-recovery'),
+          'Recovery file contains readable changes');
+        state.recoveryPath = 'Pruebas/' + recovery.name;
+        await app.fileManager.renameFile(recovery, state.recoveryPath);
+      } finally {
+        releaseWrite();
+        view.store = store;
+        await view.lock();
+      }
     }
 
-    const conversionMarker = 'JSPQ-QA-conversion-' + crypto.randomUUID();
-    const sourcePath = 'Pruebas/Markdown conversion QA ' + Date.now() + '.md';
-    const source = await app.vault.create(sourcePath, '# Markdown conversion test\n\n' + conversionMarker);
+    const sourcePath = 'Pruebas/Markdown context menu QA ' + Date.now() + '.md';
+    const sourceText = '# Markdown context menu test\n\n' + crypto.randomUUID();
+    const source = await app.vault.create(sourcePath, sourceText);
+    state.markdownPath = sourcePath;
     const sourceLeaf = app.workspace.getLeaf('tab');
     await sourceLeaf.openFile(source);
     app.workspace.setActiveLeaf(sourceLeaf, { focus: true });
-    sourceLeaf.view.editor.setValue('# Markdown conversion test\n\n' + conversionMarker + ' with an open edit');
     app.commands.executeCommandById('file-explorer:reveal-active-file');
     const sourceItem = await wait('original file visible in the explorer', () =>
       document.querySelector(`.nav-file-title[data-path="${sourcePath}"]`));
@@ -125,45 +200,22 @@ void (async () => {
     sourceItem.dispatchEvent(new MouseEvent('contextmenu', {
       button: 2, bubbles: true, cancelable: true, clientX: position.left + 5, clientY: position.top + 5,
     }));
-    const action = await wait('Encrypt note appears in the context menu', () =>
-      [...document.querySelectorAll('.menu-item')].find(item => item.textContent.trim() === 'Encrypt note…'));
-    action.click();
-    const convert = await wait('conversion confirmation', () =>
-      [...document.querySelectorAll('.modal form.jsvault-form')].at(-1));
-    expect(convert.textContent.includes('replaces the original Markdown file'), 'Missing replacement warning');
-    expect(warnsAboutPassphrase(convert), 'Missing passphrase loss warning before conversion');
-    expect(await app.vault.adapter.exists(sourcePath), 'Original removed before confirmation');
-    for (const input of convert.querySelectorAll('input[type="password"]')) input.value = phrase;
-    convert.requestSubmit(convert.querySelector('button[type="submit"]'));
-    const destination = sourcePath.slice(0, -3) + '.mdx';
-    state.convertedPath = destination;
-    const converted = await wait('Markdown replaced by encrypted .mdx', async () =>
-      await app.vault.adapter.exists(destination) && !(await app.vault.adapter.exists(sourcePath)), 30000);
-    expect(converted, 'Conversion did not replace the original');
-    const convertedBytes = Buffer.from(await app.vault.adapter.readBinary(destination));
-    expect(convertedBytes.subarray(0, 7).toString() === 'JSPQCIP' && !convertedBytes.includes(conversionMarker),
-      'Converted content was not stored as ciphertext');
-    const convertedLeaf = await wait('converted note opened in custom view', () => app.workspace
-      .getLeavesOfType(viewType).find(leaf => leaf.view.file?.path === destination));
-    app.workspace.setActiveLeaf(convertedLeaf, { focus: true });
-    const convertedView = convertedLeaf.view;
-    const convertedForm = convertedView.contentEl.querySelector('form');
-    convertedForm.querySelector('input').value = phrase;
-    convertedForm.requestSubmit(convertedForm.querySelector('button[type="submit"]'));
-    await wait('converted last edit decrypts and remains editable', () => {
-      const editorContent = convertedView.contentEl.querySelector('.cm-content');
-      return editorContent?.isContentEditable && editorContent.textContent.includes(conversionMarker + ' with an open edit');
-    }, 30000);
-    await convertedView.lock();
+    const menu = await wait('Markdown context menu opens', () => document.querySelector('.menu:has(.menu-item)'));
+    expect(![...menu.querySelectorAll('.menu-item')].some(item => item.textContent.trim() === 'Encrypt note…'),
+      'Markdown conversion is still available');
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(await app.vault.read(source) === sourceText, 'Ordinary Markdown content changed');
+    expect(!await app.vault.adapter.exists(sourcePath.slice(0, -3) + '.md_'), 'Unexpected encrypted copy of Markdown');
     state.step = 'passed';
     const editorChecks = [
-      'nine characters rejected', 'ten characters accepted', 'large passphrase inputs',
+      '.md_ registered and .mdx unsupported', 'nineteen characters rejected', 'twenty characters accepted', 'large passphrase inputs',
       'wrong passphrase rejected', 'native typing edits the note', 'encrypted autosave', 'no Markdown cache',
       'blur keeps the editor open', 'typing resets visible 30-second countdown', 'idle lock and reopen',
+      'lock waits for disk', 'failed writes keep unsaved edits open', 'retry saves all edits', 'encrypted recovery copy is reused',
     ];
     state.checks = [
-      ...(conversionOnly ? [] : editorChecks),
-      'context-menu conversion', 'warns before replacement', 'last open edit encrypted and editable',
+      ...(markdownMenuOnly ? [] : editorChecks),
+      'no conversion action on Markdown notes', 'ordinary Markdown remains intact',
     ];
   } catch (error) {
     state.error = String(error);

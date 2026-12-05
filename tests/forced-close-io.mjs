@@ -11,13 +11,13 @@ const phrase = 'Fictitious passphrase for the forced-close test 0439';
 const baseline = '# Forced-close QA\n\nEncrypted version saved before forced termination.';
 const encoder = new TextEncoder();
 const [action, ...args] = process.argv.slice(2);
-const fixturePattern = /^Pruebas\/JSPQ-forced-close-QA-[a-f0-9]{12}\.mdx$/;
+const fixturePattern = /^Pruebas\/JSPQ-forced-close-QA-[a-f0-9]{12}\.md_$/;
 
 if (action === 'create') {
   const store = new NoteStore(root);
   const fixtures = [];
   for (const mode of ['pending', 'during-replace']) {
-    const path = `Pruebas/JSPQ-forced-close-QA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}.mdx`;
+    const path = `Pruebas/JSPQ-forced-close-QA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}.md_`;
     const empty = await createNote(encoder.encode(phrase));
     const opened = await openNote(empty, encoder.encode(phrase));
     const sealed = await opened.key.seal(encoder.encode(baseline));
@@ -31,7 +31,7 @@ if (action === 'create') {
   const proofs = traces.map(value => JSON.parse(value));
   for (const { path, temporary, marker } of proofs) {
     if (!fixturePattern.test(path) || !/^JSPQ-QA-[0-9a-f-]{36}$/.test(marker)
-        || (temporary && !/^\.mdx-[0-9a-f-]{36}\.tmp$/.test(temporary))) {
+        || (temporary && !/^\.md_-[0-9a-f-]{36}\.tmp$/.test(temporary))) {
       throw new Error('Unexpected values in the test record.');
     }
   }

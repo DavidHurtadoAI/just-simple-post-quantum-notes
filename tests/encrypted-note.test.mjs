@@ -11,7 +11,7 @@ import { NoteStore } from '../src/storage.ts';
 const encode = value => new TextEncoder().encode(value);
 const phrase = () => encode('fictitious passphrase used for testing');
 const content = '# Test content only\n\nPrivate-Ω-🗝-1B52D178';
-const file = 'demo.mdx';
+const file = 'demo.md_';
 
 test('encrypts new and edited notes, reopens content, and preserves the latest version on conflict', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'just-simple-post-quantum-cipher-'));
@@ -22,8 +22,10 @@ test('encrypts new and edited notes, reopens content, and preserves the latest v
     assert.ok(pass.every(byte => byte === 0));
     await store.save(file, original);
     assert.deepEqual(await readdir(directory), [file]);
-    await assert.rejects(store.save('plaintext.mdx', encode(content)), /format/i);
+    await assert.rejects(store.save('plaintext.md_', encode(content)), /format/i);
     await assert.rejects(store.save('unexpected.bin', original), /Invalid note path/);
+    await assert.rejects(store.read('legacy.mdx'), /Invalid note path/);
+    await assert.rejects(store.save('legacy.mdx', original), /Invalid note path/);
     assert.deepEqual(await readdir(directory), [file]);
     await assert.rejects(store.save(file, original), { code: 'EEXIST' });
     const first = await openNote(await store.read(file), phrase());
@@ -74,31 +76,18 @@ test('cancels unlock when the request becomes inactive during key derivation', a
   assert.ok(password.every(byte => byte === 0));
 });
 
-test('converts an existing Markdown note to .mdx and leaves the original in place on conflict', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'just-simple-vault-convert-'));
+test('leaves ordinary Markdown outside the encrypted note store', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'just-simple-vault-markdown-'));
   const source = join(directory, 'original.md');
-  const destination = join(directory, 'original.mdx');
   try {
     const store = new NoteStore(directory);
     await writeFile(source, content);
-    assert.deepEqual(await store.convertMarkdown('original.md', phrase(), () => true), {
-      path: 'original.mdx', originalKept: false,
-    });
-    const ciphertext = await readFile(destination);
-    assert.equal(ciphertext.includes('Private-'), false);
-    const reopened = await openNote(await store.read('original.mdx'), phrase());
-    assert.equal(reopened.text, content);
-    reopened.key.destroy();
-    assert.deepEqual(await readdir(directory), ['original.mdx']);
-
-    await writeFile(source, 'Another Markdown note');
-    await assert.rejects(store.convertMarkdown('original.md', phrase(), () => true), { code: 'EEXIST' });
-    assert.equal(await readFile(source, 'utf8'), 'Another Markdown note');
-    assert.deepEqual(await readFile(destination), ciphertext);
+    await assert.rejects(store.read('original.md'), /Invalid note path/);
+    await assert.rejects(store.save('original.md', await createNote(phrase())), /Invalid note path/);
+    assert.equal(await readFile(source, 'utf8'), content);
+    assert.deepEqual(await readdir(directory), ['original.md']);
   } finally {
-    for (const file of [source, destination]) {
-      await unlink(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    }
+    await unlink(source).catch(error => { if (error.code !== 'ENOENT') throw error; });
     await rmdir(directory);
   }
 });

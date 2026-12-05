@@ -1,10 +1,10 @@
-import { FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from 'obsidian';
+import { FileSystemAdapter, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, type App, type WorkspaceLeaf } from 'obsidian';
 import { createNote } from './crypto.ts';
-import { ConversionError, FILE_EXTENSION, NoteStore, encryptedPathFor } from './storage.ts';
+import { FILE_EXTENSION, NoteStore } from './storage.ts';
 import { addPassphraseWarning, createPassphraseControls, VaultView, VIEW_TYPE } from './view.ts';
 
 const textEncoder = new TextEncoder();
-const MIN_PASSPHRASE_LENGTH = 10;
+const MIN_PASSPHRASE_LENGTH = 20;
 const useAlone = 'Use a dedicated vault with Just Simple Post Quantum Notes as its only community plugin. Close other vaults before unlocking a note.';
 
 export default class JustSimpleVault extends Plugin {
@@ -32,12 +32,6 @@ export default class JustSimpleVault extends Plugin {
       name: 'Create encrypted note',
       callback: () => new CreateNoteModal(this.app, store, () => this.active).open(),
     });
-    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
-      if (!(file instanceof TFile) || file.extension !== 'md') return;
-      menu.addItem(item => item.setTitle('Encrypt note…').setIcon('lock-keyhole').onClick(() => {
-        new CreateNoteModal(this.app, store, () => this.active, file).open();
-      }));
-    }));
     this.addCommand({
       id: 'lock-notes',
       name: 'Lock encrypted notes',
@@ -51,7 +45,7 @@ export default class JustSimpleVault extends Plugin {
   onunload(): void {
     this.active = false;
     this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach((leaf: WorkspaceLeaf) => {
-      if (leaf.view instanceof VaultView) void leaf.view.lock();
+      if (leaf.view instanceof VaultView) void leaf.view.lock({ closing: true });
     });
   }
 
@@ -110,10 +104,10 @@ class VaultSettings extends PluginSettingTab {
       }));
     this.containerEl.createEl('h3', { text: 'Note encryption' });
     this.containerEl.createEl('p', {
-      text: 'Each save uses ML-KEM-1024 (NIST FIPS 203) to encapsulate a fresh secret and AES-256-GCM to encrypt and authenticate the note. Argon2id derives the unlock key from the passphrase for that file.',
+      text: 'AES-256-GCM encrypts the note body. The file format uses ML-KEM-1024 (NIST FIPS 203), and Argon2id derives the unlock key from the passphrase. Anyone with a copy of the file can test passphrase guesses offline.',
     });
     this.containerEl.createEl('p', {
-      text: 'The plugin writes only encrypted note data. While a note is unlocked, its text is in editor memory. This version is pending independent security review.',
+      text: 'The plugin saves the note body as encrypted data. While a note is unlocked, its text is in editor memory. Use fictitious data while independent security review is pending.',
     });
   }
 }
@@ -126,30 +120,21 @@ class CreateNoteModal extends Modal {
     app: App,
     private readonly store: NoteStore,
     private readonly isActive: () => boolean,
-    private readonly source?: TFile,
   ) {
     super(app);
   }
 
   onOpen(): void {
-    const sourcePath = this.source?.path;
-    this.setTitle(sourcePath ? 'Encrypt Markdown note' : 'Create encrypted note');
+    this.setTitle('Create encrypted note');
     this.titleEl.addClass('jsvault-title');
     const icon = this.titleEl.createSpan({ cls: 'jsvault-icon', attr: { 'aria-hidden': 'true' } });
     setIcon(icon, 'lock-keyhole');
     this.titleEl.prepend(icon);
     const form = this.contentEl.createEl('form', { cls: 'jsvault-form' });
-    if (sourcePath) {
-      const notice = form.createDiv({ cls: 'jsvault-conversion' });
-      notice.createEl('strong', { text: sourcePath });
-      notice.createEl('p', {
-        text: 'After you confirm, this replaces the original Markdown file with an encrypted .mdx file. Older backups and File Recovery snapshots may still contain readable Markdown.',
-      });
-    }
     addPassphraseWarning(form);
     const controls = createPassphraseControls(form);
     const { fields, status } = controls;
-    const name = sourcePath ? undefined : fields.createEl('label', { text: 'File name' }).createEl('input', {
+    const name = fields.createEl('label', { text: 'File name' }).createEl('input', {
       attr: { type: 'text', required: '', maxlength: '80', spellcheck: 'false' },
     });
     const first = fields.createEl('label', { text: 'Passphrase' }).createEl('input', {
@@ -160,16 +145,19 @@ class CreateNoteModal extends Modal {
       cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
     });
-    fields.createEl('p', { cls: 'jsvault-hint', text: `Use at least ${MIN_PASSPHRASE_LENGTH} characters. Randomly chosen words are easier to remember and harder to guess.` });
+    fields.createEl('p', {
+      cls: 'jsvault-hint',
+      text: `Use at least ${MIN_PASSPHRASE_LENGTH} characters. A longer, less predictable passphrase is harder to guess. Choose six or more words at random from a large word list. Anyone who gets a copy of the file can try guesses offline.`,
+    });
     const actions = fields.createDiv({ cls: 'jsvault-actions' });
-    const button = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: sourcePath ? 'Encrypt and replace' : 'Create' });
+    const button = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: 'Create' });
     actions.createEl('button', { type: 'button', text: 'Cancel' }).addEventListener('click', () => this.close());
     form.addEventListener('submit', event => {
       event.preventDefault();
       if (this.creating) return;
-      const title = name?.value.trim();
-      if (!sourcePath && (!title || /[<>:"/\\|?*\p{Cc}]/u.test(title) || title.endsWith('.') ||
-        /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(title) || title.startsWith('.'))) {
+      const title = name.value.trim();
+      if (!title || /[<>:"/\\|?*\p{Cc}]/u.test(title) || title.endsWith('.') ||
+        /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(title) || title.startsWith('.')) {
         status.setText('Choose a valid file name.');
         return;
       }
@@ -180,12 +168,10 @@ class CreateNoteModal extends Modal {
       const password = textEncoder.encode(first.value);
       first.value = second.value = '';
       this.creating = button.disabled = true;
-      controls.showWorking(sourcePath ? 'Encrypting Markdown note…' : 'Creating encrypted note…');
-      const operation = sourcePath ? this.convert(sourcePath, password) : this.create(`${title}.${FILE_EXTENSION}`, password);
-      void operation.catch((error: unknown) => {
+      controls.showWorking('Creating encrypted note…');
+      void this.create(`${title}.${FILE_EXTENSION}`, password).catch((error: unknown) => {
         if (this.closed) return;
-        if (error instanceof ConversionError) status.setText(error.message);
-        else if (error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST') {
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST') {
           status.setText('A file with this name already exists. It has been left in place.');
         } else status.setText('Could not create the encrypted note. Check the file name and vault location.');
       }).finally(() => {
@@ -201,44 +187,9 @@ class CreateNoteModal extends Modal {
     const data = await createNote(password);
     if (this.closed || !this.isActive()) return;
     await this.store.save(path, data);
-    await this.finish(path, `Created encrypted note ${path}.`);
-  }
-
-  private async convert(path: string, password: Uint8Array<ArrayBuffer>): Promise<void> {
-    const editors = () => this.app.workspace.getLeavesOfType('markdown').filter(leaf =>
-      leaf.view instanceof MarkdownView && leaf.view.file?.path === path);
-    try {
-      const destination = encryptedPathFor(path);
-      if (this.app.vault.getAbstractFileByPath(destination)) {
-        throw new ConversionError('An encrypted file with this name already exists. The original note has been left in place.');
-      }
-      if (!this.source || this.app.vault.getFileByPath(path) !== this.source) {
-        throw new ConversionError('The original note was moved or removed. Open the context menu on the current file and try again.');
-      }
-      for (const leaf of editors()) {
-        if (!(leaf.view instanceof MarkdownView) || leaf.view.file?.path !== path) continue;
-        await leaf.view.save();
-        await leaf.setViewState({ type: 'empty' });
-      }
-      const canReplace = () => !this.closed && this.isActive() &&
-        this.app.vault.getFileByPath(path) === this.source && editors().length === 0;
-      const result = await this.store.convertMarkdown(path, password, canReplace);
-      if (!result) {
-        throw new ConversionError('Conversion was canceled. The original note has been left in place.');
-      }
-      const message = result.originalKept
-        ? `Created ${result.path}. The original Markdown file was kept because it changed or could not be removed.`
-        : `Replaced the Markdown note with ${result.path}.`;
-      await this.finish(result.path, message);
-    } finally {
-      password.fill(0);
-    }
-  }
-
-  private async finish(path: string, message: string): Promise<void> {
     if (!this.isActive()) return;
     this.close();
-    new Notice(message);
+    new Notice(`Created encrypted note ${path}.`);
     // The filesystem watcher can publish the TFile after the atomic write resolves.
     for (let attempt = 0; attempt < 20 && this.isActive(); attempt++) {
       const file = this.app.vault.getFileByPath(path);

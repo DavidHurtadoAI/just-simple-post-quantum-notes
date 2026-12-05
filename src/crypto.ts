@@ -154,7 +154,7 @@ class NoteKey {
   }
 }
 
-export async function createNote(password: Bytes, plain = new Uint8Array(0)): Promise<SealedNote> {
+export async function createNote(password: Bytes): Promise<SealedNote> {
   const salt = random(saltLength);
   const nonce = random(nonceLength);
   const seed = random(seedLength + secretLength);
@@ -165,13 +165,12 @@ export async function createNote(password: Bytes, plain = new Uint8Array(0)): Pr
     secretKey.fill(0);
     const key = new NoteKey(concat(magic, salt, nonce, wrapped), publicKey, seed.subarray(seedLength));
     try {
-      return await key.seal(plain);
+      return await key.seal(new Uint8Array(0));
     } finally {
       key.destroy();
     }
   } finally {
     password.fill(0);
-    plain.fill(0);
     seed.fill(0);
   }
 }

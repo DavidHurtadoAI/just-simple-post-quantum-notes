@@ -26,7 +26,7 @@
   globalThis.__jspqForcedClose = {
     async prepare(path) {
       checkEnvironment();
-      if (!/^Pruebas\/JSPQ-forced-close-QA-[a-f0-9]{12}\.mdx$/.test(path)) {
+      if (!/^Pruebas\/JSPQ-forced-close-QA-[a-f0-9]{12}\.md_$/.test(path)) {
         throw new Error('Select a fixture created for this test.');
       }
       file = await wait(() => app.vault.getFileByPath(path));
@@ -56,7 +56,7 @@
         // Pause only the atomic replacement of this fixture, after the real write and fsync.
         const rename = fs.rename;
         fs.rename = async function (from, to) {
-          if (paths.resolve(to) !== notePath || !/^\.mdx-[0-9a-f-]{36}\.tmp$/.test(paths.basename(from))) return rename(from, to);
+          if (paths.resolve(to) !== notePath || !/^\.md_-[0-9a-f-]{36}\.tmp$/.test(paths.basename(from))) return rename(from, to);
           fs.rename = rename;
           const temp = await fs.readFile(from);
           const onDisk = await fs.readFile(to);
@@ -75,9 +75,13 @@
       if (!visible || !session.dirty) throw new Error('The test marker must be visible and unsaved.');
       let observed = { pending: session.dirty };
       if (mode === 'during-replace') {
-        view.save();
+        const lock = [...view.contentEl.querySelectorAll('button')].find(button => button.textContent === 'Save & lock');
+        if (!lock) throw new Error('The Save & lock button is missing.');
+        lock.click();
         observed = await ready;
         if (!observed.temporaryEncrypted || !observed.previousIntact) throw new Error('Could not pause the replacement of the encrypted file.');
+        observed.lockAwaitingWrite = session.locking && view.session === session && !!view.contentEl.querySelector('.cm-content');
+        if (!observed.lockAwaitingWrite) throw new Error('Save & lock closed the editor before the write finished.');
       }
       // Only this vault's renderer exits. Windows maps SIGKILL to immediate termination.
       setTimeout(() => process.kill(process.pid, 'SIGKILL'), 150);
