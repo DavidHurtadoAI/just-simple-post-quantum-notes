@@ -1,4 +1,4 @@
-# Security of Just Simple Post Quantum Notes 0.1.2
+# Security of Just Simple Post Quantum Notes 0.2.0
 
 ## Cryptographic construction
 
@@ -32,9 +32,11 @@ The plugin preserves the encrypted unlock header when editing and generates a ne
 - On save, the plugin creates a temporary file with restrictive permissions and writes encrypted bytes to it. After writing and syncing the temporary file, it replaces the previous file with `rename`. Initial creation uses a hard link to publish the complete file without replacing an existing file of the same name. This requires a local file system that supports hard links, such as NTFS. Recovery copies created by the plugin are encrypted.
 - Forced termination can leave an encrypted temporary file and lose edits that have yet to be saved. Conflict detection checks the original file just before replacing it. An external edit that lands between the check and the replacement can escape detection.
 - The plugin's editor view uses its own save path. Plaintext is present in editor memory, including the undo history during editing. Locking destroys the editor view and clears the key buffers controlled by the plugin. JavaScript and Web Crypto manage other internal copies.
+- Opening an encrypted note starts a 30-second inactivity timer. Editor activity resets it. Switching tabs or losing window focus can leave a note unlocked until the timer expires.
 - The operating system can page memory, hibernate, or produce memory dumps. A compromised process or malicious plugin with access to the session can try to capture input or visible content. A dedicated vault reduces exposure while sharing Obsidian's execution environment. [Obsidian plugin security](https://obsidian.md/help/plugin-security).
 - File names, locations, timestamps, and approximate sizes are visible. Authenticated encryption detects modifications to the file. An attacker with write access can delete it or restore a previously valid encrypted version.
-- Version 0.1.2 supports per-file passphrases. Passphrase recovery, passphrase changes, and importing existing notes are outside its scope. Previously created plaintext Markdown files and their histories remain outside the encrypted storage.
+- Encrypted notes use `.mdx`. Passphrase recovery and passphrase changes are outside the current scope.
+- Converting an existing Markdown note writes an encrypted `.mdx` before removing the original `.md`. The plugin checks for changes to the original before writing the new file and again before removal. A simultaneous external write between the final check and removal can escape detection. Earlier backups, cached metadata, and File Recovery snapshots of the source remain outside the encrypted storage.
 
 ## Local forced-close testing
 

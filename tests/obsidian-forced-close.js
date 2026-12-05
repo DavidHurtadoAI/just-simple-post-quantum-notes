@@ -26,7 +26,7 @@
   globalThis.__jspqForcedClose = {
     async prepare(path) {
       checkEnvironment();
-      if (!/^Pruebas\/JSPQ-forced-close-QA-[a-f0-9]{12}\.jspq$/.test(path)) {
+      if (!/^Pruebas\/JSPQ-forced-close-QA-[a-f0-9]{12}\.mdx$/.test(path)) {
         throw new Error('Select a fixture created for this test.');
       }
       file = await wait(() => app.vault.getFileByPath(path));
@@ -37,7 +37,7 @@
       view = leaf.view;
       const form = await wait(() => view.contentEl.querySelector('form.jsvault-form'));
       form.querySelector('input').value = passphrase;
-      form.requestSubmit([...form.querySelectorAll('button')].find(button => button.textContent === 'Edit'));
+      form.requestSubmit(form.querySelector('button[type="submit"]'));
       await wait(() => view.session && view.contentEl.querySelector('.cm-content'));
       initial = Buffer.from(await app.vault.adapter.readBinary(file.path));
       return { pid: process.pid, path: file.path, baselineBytes: initial.length, focus: document.hasFocus() };
@@ -56,7 +56,7 @@
         // Pause only the atomic replacement of this fixture, after the real write and fsync.
         const rename = fs.rename;
         fs.rename = async function (from, to) {
-          if (paths.resolve(to) !== notePath || !/^\.jspq-.*\.tmp$/.test(paths.basename(from))) return rename(from, to);
+          if (paths.resolve(to) !== notePath || !/^\.mdx-[0-9a-f-]{36}\.tmp$/.test(paths.basename(from))) return rename(from, to);
           fs.rename = rename;
           const temp = await fs.readFile(from);
           const onDisk = await fs.readFile(to);

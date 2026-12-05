@@ -6,15 +6,96 @@
 
 .jsvault-form {
   display: grid;
-  gap: var(--size-4-3);
+  gap: var(--size-4-4);
   margin: var(--size-4-6) auto;
   max-width: 32rem;
   width: 100%;
 }
 
+.jsvault-unlock {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  box-sizing: border-box;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.jsvault-unlock-header {
+  display: grid;
+  gap: var(--size-4-2);
+}
+
+.jsvault-unlock-header h2,
+.jsvault-hint,
+.jsvault-conversion p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.jsvault-title {
+  align-items: center;
+  display: flex;
+  gap: var(--size-4-2);
+}
+
+.jsvault-icon {
+  align-items: center;
+  background: var(--background-modifier-hover);
+  border-radius: var(--radius-m);
+  color: var(--interactive-accent);
+  display: inline-flex;
+  height: 2rem;
+  justify-content: center;
+  width: 2rem;
+}
+
+.jsvault-unlock-header .jsvault-icon {
+  --icon-size: 1.5rem;
+  height: 2.75rem;
+  width: 2.75rem;
+}
+
 .jsvault-form label {
   display: grid;
   gap: var(--size-4-1);
+}
+
+.jsvault-form input.jsvault-passphrase {
+  box-sizing: border-box;
+  font-size: 1.75rem;
+  letter-spacing: 0.12em;
+  min-height: 3.75rem;
+  padding-inline: var(--size-4-3);
+  width: 100%;
+}
+
+.jsvault-conversion {
+  background: var(--background-secondary);
+  border-inline-start: 2px solid var(--text-warning);
+  border-radius: var(--radius-s);
+  display: grid;
+  gap: var(--size-4-2);
+  overflow-wrap: anywhere;
+  padding: var(--size-4-3);
+}
+
+.jsvault-passphrase-warning {
+  background: var(--background-secondary);
+  border: 1px solid var(--text-error);
+  border-radius: var(--radius-m);
+  display: grid;
+  gap: var(--size-4-2);
+  grid-template-columns: auto 1fr;
+  padding: var(--size-4-3);
+}
+
+.jsvault-passphrase-warning > span,
+.jsvault-passphrase-warning strong {
+  color: var(--text-error);
+}
+
+.jsvault-passphrase-warning p {
+  margin: var(--size-4-1) 0 0;
 }
 
 .jsvault-actions {
@@ -25,7 +106,8 @@
 }
 
 .jsvault-actions span,
-.jsvault-status {
+.jsvault-status,
+.jsvault-hint {
   color: var(--text-muted);
 }
 
@@ -48,7 +130,31 @@
   height: 100%;
 }
 
+.jsvault-editor .cm-scroller {
+  overflow: auto;
+}
+
 .jsvault-editor .cm-content {
   font-family: var(--font-text);
   font-size: var(--font-text-size);
+}
+
+.jsvault-idle-progress {
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-m);
+  display: block;
+  flex: 0 0 auto;
+  height: 0.65rem;
+  margin-top: var(--size-4-3);
+  overflow: hidden;
+  width: 100%;
+}
+
+.jsvault-idle-progress::-webkit-progress-bar {
+  background-color: var(--background-modifier-border);
+}
+
+.jsvault-idle-progress::-webkit-progress-value {
+  background-color: var(--interactive-accent);
 }

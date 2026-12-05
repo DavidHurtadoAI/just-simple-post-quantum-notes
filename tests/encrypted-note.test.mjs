@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as native from 'node:crypto';
-import { mkdtemp, readFile, readdir, rmdir, unlink } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,7 +11,7 @@ import { NoteStore } from '../src/storage.ts';
 const encode = value => new TextEncoder().encode(value);
 const phrase = () => encode('fictitious passphrase used for testing');
 const content = '# Test content only\n\nPrivate-Ω-🗝-1B52D178';
-const file = 'demo.jspq';
+const file = 'demo.mdx';
 
 test('encrypts new and edited notes, reopens content, and preserves the latest version on conflict', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'just-simple-post-quantum-cipher-'));
@@ -22,7 +22,8 @@ test('encrypts new and edited notes, reopens content, and preserves the latest v
     assert.ok(pass.every(byte => byte === 0));
     await store.save(file, original);
     assert.deepEqual(await readdir(directory), [file]);
-    await assert.rejects(store.save('plaintext.jspq', encode(content)), /format/i);
+    await assert.rejects(store.save('plaintext.mdx', encode(content)), /format/i);
+    await assert.rejects(store.save('unexpected.bin', original), /Invalid note path/);
     assert.deepEqual(await readdir(directory), [file]);
     await assert.rejects(store.save(file, original), { code: 'EEXIST' });
     const first = await openNote(await store.read(file), phrase());
@@ -71,6 +72,35 @@ test('cancels unlock when the request becomes inactive during key derivation', a
   await assert.rejects(openNote(file, password, () => ++checkpoints === 1), /canceled/i);
   assert.equal(checkpoints, 2);
   assert.ok(password.every(byte => byte === 0));
+});
+
+test('converts an existing Markdown note to .mdx and leaves the original in place on conflict', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'just-simple-vault-convert-'));
+  const source = join(directory, 'original.md');
+  const destination = join(directory, 'original.mdx');
+  try {
+    const store = new NoteStore(directory);
+    await writeFile(source, content);
+    assert.deepEqual(await store.convertMarkdown('original.md', phrase(), () => true), {
+      path: 'original.mdx', originalKept: false,
+    });
+    const ciphertext = await readFile(destination);
+    assert.equal(ciphertext.includes('Private-'), false);
+    const reopened = await openNote(await store.read('original.mdx'), phrase());
+    assert.equal(reopened.text, content);
+    reopened.key.destroy();
+    assert.deepEqual(await readdir(directory), ['original.mdx']);
+
+    await writeFile(source, 'Another Markdown note');
+    await assert.rejects(store.convertMarkdown('original.md', phrase(), () => true), { code: 'EEXIST' });
+    assert.equal(await readFile(source, 'utf8'), 'Another Markdown note');
+    assert.deepEqual(await readFile(destination), ciphertext);
+  } finally {
+    for (const file of [source, destination]) {
+      await unlink(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    }
+    await rmdir(directory);
+  }
 });
 
 test('ML-KEM-1024 interoperates with the native Node implementation', {

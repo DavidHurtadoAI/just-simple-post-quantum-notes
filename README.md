@@ -10,7 +10,7 @@ Use it for private Markdown notes such as recovery instructions, backup codes, o
 
 ## How a note stays locked
 
-Each note has one passphrase. You can choose a different one for every file. The plugin asks for it each time you unlock a note and uses it to derive a key. The passphrase itself is never written to the file or saved in plugin settings.
+Each note has one passphrase. You can choose a different one for every file. The plugin asks for it each time you unlock a note and uses it to derive a key. Neither Obsidian nor this plugin saves the passphrase. If you lose or forget it, you cannot open the encrypted file.
 
 ```mermaid
 flowchart TD
@@ -27,13 +27,19 @@ flowchart TD
 ## Create, read, and edit a note
 
 1. **Use a dedicated vault.** A vault is Obsidian's name for a folder of notes. Keep this as its only community plugin and close your other vaults before unlocking a note.
-2. Open the command palette and run "Just Simple Post Quantum Notes: Create encrypted note". Choose a file name that you are comfortable leaving visible. Set a passphrase for this note and keep a copy somewhere separate and safe. A lost passphrase means losing access to the note.
-3. Open the new `.jspq` file, enter its passphrase, and choose "View for 10 seconds" or "Edit". The editor saves changes in encrypted form after you pause typing and when the note locks. You can also choose "Save encrypted note".
-4. Choose "Lock" when you finish. The note also locks when you switch tabs, when the window loses focus, or after 30 seconds of inactivity while editing. You can use "Lock encrypted notes" from the command palette to lock every open encrypted note.
+2. Open the command palette and run "Just Simple Post Quantum Notes: Create encrypted note". Choose a file name that you are comfortable leaving visible. Set a passphrase of at least 10 characters for this note and keep a copy somewhere separate and safe. A lost passphrase means losing access to the note.
+3. Open the new `.mdx` file, enter its passphrase, and choose "Unlock and edit". The editor saves changes in encrypted form after you pause typing. Choose "Save changes" to save immediately and keep the note open.
+4. Choose "Save and lock" when you finish. The editor saves pending changes and asks for your passphrase the next time you open it. The bar below the editor drains after each pause and refills when you type. The note locks after 30 seconds of inactivity. Use "Lock encrypted notes" in the command palette to lock every open encrypted note.
+
+## Encrypt an existing note
+
+Right-click a Markdown note in Obsidian and choose "Encrypt note…". The confirmation explains that the plugin will replace the `.md` file with an encrypted `.mdx` file. Existing backups and File Recovery snapshots may still contain readable Markdown.
+
+The plugin writes the encrypted file before removing the original. If the original changes during encryption or cannot be removed, it is kept. The confirmation never replaces an existing `.mdx` file of the same name.
 
 ## Backups and recovery
 
-- Back up your `.jspq` files and keep their passphrases separately. If you synchronize your vault, check that your sync tool includes this file extension.
+- Back up your encrypted `.mdx` files and keep their passphrases separately. If you synchronize your vault, check that your sync tool includes `.mdx` files.
 - If a change on disk prevents a save, the plugin tries to make an encrypted recovery copy. Open it with the original passphrase.
 - A sudden shutdown can lose edits the plugin has yet to save. The previous saved version stays encrypted. [Forced-close test results](SECURITY.md#local-forced-close-testing).
 

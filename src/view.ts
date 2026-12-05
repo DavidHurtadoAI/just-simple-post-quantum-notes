@@ -1,4 +1,4 @@
-import { FileView, Notice, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { FileView, Notice, setIcon, type TFile, type WorkspaceLeaf } from 'obsidian';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
@@ -8,12 +8,21 @@ import { MAX_NOTE_BYTES, openNote, VaultCryptoError } from './crypto.ts';
 import { FILE_EXTENSION, NoteStore } from './storage.ts';
 
 export const VIEW_TYPE = 'just-simple-post-quantum-cipher-note';
-const READ_MS = 10_000;
-const EDIT_IDLE_MS = 30_000;
+const AUTO_LOCK_MS = 30_000;
 const SAVE_DELAY_MS = 700;
 const encoder = new TextEncoder();
 type Bytes = Uint8Array<ArrayBuffer>;
-type Mode = 'read' | 'edit';
+
+export function addPassphraseWarning(form: HTMLElement): void {
+  const warning = form.createDiv({ cls: 'jsvault-passphrase-warning', attr: { role: 'note' } });
+  const icon = warning.createSpan({ attr: { 'aria-hidden': 'true' } });
+  setIcon(icon, 'alert-triangle');
+  const text = warning.createDiv();
+  text.createEl('strong', { text: 'Keep your passphrase safe' });
+  text.createEl('p', {
+    text: 'If you lose or forget this passphrase, you cannot open the encrypted file. Neither Obsidian nor this plugin saves it or can recover it.',
+  });
+}
 
 interface Session {
   path: string;
@@ -22,6 +31,8 @@ interface Session {
   previous: Bytes;
   pending: Promise<void>;
   dirty: boolean;
+  lastActivity: number;
+  progress: HTMLProgressElement;
 }
 
 export class VaultView extends FileView {
@@ -52,21 +63,19 @@ export class VaultView extends FileView {
   onOpen(): Promise<void> {
     const doc = this.contentEl.ownerDocument;
     if (doc.defaultView) {
-      this.registerDomEvent(doc.defaultView, 'blur', () => void this.lock());
+      this.registerDomEvent(doc.defaultView, 'focus', () => this.checkIdle());
       this.registerDomEvent(doc.defaultView, 'pagehide', () => void this.lock());
     }
-    this.registerDomEvent(doc, 'visibilitychange', () => {
-      if (doc.hidden) void this.lock();
-    });
-    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
-      if (leaf !== this.leaf) void this.lock();
-    }));
+    this.registerDomEvent(doc, 'visibilitychange', () => this.checkIdle());
     return Promise.resolve();
   }
 
   async onLoadFile(file: TFile): Promise<void> {
-    this.note = file;
+    this.note = file.extension === FILE_EXTENSION ? file : null;
     await this.lock();
+    if (this.file === file && file.extension !== FILE_EXTENSION) {
+      this.contentEl.createEl('p', { text: 'This editor opens encrypted .mdx notes.' });
+    }
   }
 
   async onUnloadFile(): Promise<void> {
@@ -102,14 +111,19 @@ export class VaultView extends FileView {
     const note = this.note;
     if (!note) return;
     this.contentEl.addClass('jsvault-view');
-    const form = this.contentEl.createEl('form', { cls: 'jsvault-form' });
-    form.createEl('h2', { text: 'Encrypted note' });
+    const form = this.contentEl.createEl('form', { cls: ['jsvault-form', 'jsvault-unlock'] });
+    const header = form.createDiv({ cls: 'jsvault-unlock-header' });
+    const icon = header.createSpan({ cls: 'jsvault-icon', attr: { 'aria-hidden': 'true' } });
+    setIcon(icon, 'lock-keyhole');
+    header.createEl('h2', { text: 'Encrypted note' });
+    header.createEl('p', { cls: 'jsvault-hint', text: note.name });
+    addPassphraseWarning(form);
     const pass = form.createEl('label', { text: 'Passphrase' }).createEl('input', {
+      cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
     });
     const actions = form.createDiv({ cls: 'jsvault-actions' });
-    const read = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: 'View for 10 seconds' });
-    const edit = actions.createEl('button', { type: 'submit', text: 'Edit' });
+    const button = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: 'Unlock and edit' });
     const status = form.createEl('p', { cls: 'jsvault-status', attr: { role: 'status' } });
     const warning = form.createEl('p', { cls: 'jsvault-warning' });
     void this.checkPlugins().then(message => warning.setText(message));
@@ -118,21 +132,21 @@ export class VaultView extends FileView {
       if (this.unlocking || !pass.value) return;
       const password = encoder.encode(pass.value);
       pass.value = '';
-      this.unlocking = read.disabled = edit.disabled = true;
+      this.unlocking = button.disabled = true;
       status.setText('Decrypting…');
       const epoch = this.epoch;
-      void this.unlock(note, password, event.submitter === edit ? 'edit' : 'read', epoch)
+      void this.unlock(note, password, epoch)
         .catch(error => {
           if (epoch === this.epoch) {
             status.setText(error instanceof VaultCryptoError ? error.message : 'Could not open the encrypted note.');
           }
         }).finally(() => {
-          if (epoch === this.epoch) this.unlocking = read.disabled = edit.disabled = false;
+          if (epoch === this.epoch) this.unlocking = button.disabled = false;
         });
     });
   }
 
-  private async unlock(note: TFile, password: Bytes, mode: Mode, epoch: number): Promise<void> {
+  private async unlock(note: TFile, password: Bytes, epoch: number): Promise<void> {
     const isCurrent = () => epoch === this.epoch && this.contentEl.ownerDocument.hasFocus();
     try {
       await this.flushing;
@@ -146,7 +160,7 @@ export class VaultView extends FileView {
         return;
       }
       try {
-        this.showEditor(opened.text, mode, { path, previous: bytes, key: opened.key });
+        this.showEditor(opened.text, { path, previous: bytes, key: opened.key });
       } catch (error) {
         opened.key.destroy();
         this.lock();
@@ -158,25 +172,34 @@ export class VaultView extends FileView {
     }
   }
 
-  private showEditor(text: string, mode: Mode, data: Pick<Session, 'path' | 'previous' | 'key'>): void {
+  private showEditor(text: string, data: Pick<Session, 'path' | 'previous' | 'key'>): void {
     this.contentEl.empty();
     const toolbar = this.contentEl.createDiv({ cls: 'jsvault-actions' });
-    const button = toolbar.createEl('button', { text: 'Lock' });
+    const button = toolbar.createEl('button', {
+      text: 'Save and lock', attr: { title: 'Save pending changes and lock this note' },
+    });
     button.addEventListener('click', () => void this.lock());
-    if (mode === 'edit') {
-      toolbar.createEl('button', { text: 'Save encrypted note' }).addEventListener('click', () => this.save());
-    }
-    toolbar.createSpan({ text: mode === 'edit' ? 'Editing · locks after 30 seconds of inactivity' : 'Read-only · locks after 10 seconds' });
+    toolbar.createEl('button', {
+      text: 'Save changes', attr: { title: 'Save the encrypted file and keep this note open' },
+    }).addEventListener('click', () => {
+      this.recordActivity();
+      this.save();
+    });
+    const activity = () => { this.recordActivity(); return false; };
+    const editorHost = this.contentEl.createDiv({ cls: 'jsvault-editor' });
+    const progress = this.contentEl.createEl('progress', {
+      cls: 'jsvault-idle-progress',
+      attr: { 'aria-label': 'Time until automatic lock', title: 'Locks after 30 seconds of inactivity' },
+    });
+    progress.max = AUTO_LOCK_MS;
     const editor = new EditorView({
-      parent: this.contentEl.createDiv({ cls: 'jsvault-editor' }),
+      parent: editorHost,
       state: EditorState.create({
         doc: text,
         extensions: [
           markdown({ addKeymap: false, completeHTMLTags: false }),
           syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
           EditorView.lineWrapping,
-          EditorState.readOnly.of(mode === 'read'),
-          EditorView.editable.of(mode === 'edit'),
           EditorView.contentAttributes.of({
             'aria-label': 'Private note', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off',
           }),
@@ -184,34 +207,33 @@ export class VaultView extends FileView {
             copy: event => this.preventExport(event),
             cut: event => this.preventExport(event),
             dragstart: event => this.preventExport(event),
-            keydown: () => { if (mode === 'edit') this.armLock(EDIT_IDLE_MS); return false; },
-            pointerdown: () => { if (mode === 'edit') this.armLock(EDIT_IDLE_MS); return false; },
+            keydown: activity,
+            pointerdown: activity,
+            compositionupdate: activity,
           }),
-          ...(mode === 'edit' ? [
-            history(),
-            keymap.of([{ key: 'Mod-s', run: () => { this.save(); return true; } }, ...defaultKeymap, ...historyKeymap]),
-            EditorState.changeFilter.of(transaction => {
-              if (!transaction.docChanged || transaction.newDoc.length <= MAX_NOTE_BYTES / 3) return true;
-              if (transaction.newDoc.length > MAX_NOTE_BYTES) return false;
-              const next = encoder.encode(transaction.newDoc.toString());
-              const fits = next.length <= MAX_NOTE_BYTES;
-              next.fill(0);
-              return fits;
-            }),
-            EditorView.updateListener.of(update => {
-              if (!update.docChanged || !this.session) return;
-              this.session.dirty = true;
-              this.armLock(EDIT_IDLE_MS);
-              clearTimeout(this.saveTimer);
-              this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY_MS);
-            }),
-          ] : []),
+          history(),
+          keymap.of([{ key: 'Mod-s', run: () => { this.save(); return true; } }, ...defaultKeymap, ...historyKeymap]),
+          EditorState.changeFilter.of(transaction => {
+            if (!transaction.docChanged || transaction.newDoc.length <= MAX_NOTE_BYTES / 3) return true;
+            if (transaction.newDoc.length > MAX_NOTE_BYTES) return false;
+            const next = encoder.encode(transaction.newDoc.toString());
+            const fits = next.length <= MAX_NOTE_BYTES;
+            next.fill(0);
+            return fits;
+          }),
+          EditorView.updateListener.of(update => {
+            if (!update.docChanged || !this.session) return;
+            this.session.dirty = true;
+            this.recordActivity();
+            clearTimeout(this.saveTimer);
+            this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY_MS);
+          }),
         ],
       }),
     });
-    this.session = { ...data, editor, pending: Promise.resolve(), dirty: false };
+    this.session = { ...data, editor, pending: Promise.resolve(), dirty: false, lastActivity: Date.now(), progress };
     editor.focus();
-    this.armLock(mode === 'read' ? READ_MS : EDIT_IDLE_MS);
+    this.checkIdle();
   }
 
   private preventExport(event: Event): boolean {
@@ -219,9 +241,23 @@ export class VaultView extends FileView {
     return true;
   }
 
-  private armLock(ms: number): void {
+  private recordActivity(): void {
+    if (!this.session) return;
+    this.session.lastActivity = Date.now();
+    this.checkIdle();
+  }
+
+  private checkIdle(): void {
     clearTimeout(this.lockTimer);
-    this.lockTimer = setTimeout(() => void this.lock(), ms);
+    const session = this.session;
+    if (!session) return;
+    const remaining = AUTO_LOCK_MS - (Date.now() - session.lastActivity);
+    if (remaining <= 0) {
+      void this.lock();
+      return;
+    }
+    session.progress.value = remaining;
+    this.lockTimer = setTimeout(() => this.checkIdle(), Math.min(remaining, 250));
   }
 
   private save(): void {
