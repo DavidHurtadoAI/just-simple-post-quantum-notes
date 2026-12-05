@@ -6,7 +6,7 @@ Use it for private Markdown notes such as recovery instructions, backup codes, o
 
 "Post quantum" means the plugin uses cryptography designed to resist attacks from future quantum computers. Today's frontier AI models are already helping researchers find weaknesses in cryptography, and near-future models may uncover more. The plugin uses ML-KEM, one of the NIST post-quantum standards that OpenAI and Anthropic said were unaffected by the weaknesses they reported in December 2026. [Joint statement on recent advances in cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/).
 
-**Status.** This is an early version for review and testing with fictitious data. Independent security review is pending. The source is available here and the plugin is currently installed from a local build.
+**Status.** This is an early version for review and testing with fictitious data. Independent security review is pending. You can install the plugin manually from GitHub Releases.
 
 ## How a note stays locked
 
@@ -57,6 +57,12 @@ To allow them, open Obsidian's settings, select "Just Simple Post Quantum Notes"
 
 ![The Allow copying and cutting setting in Obsidian, shown turned off with the clipboard security warning](docs/clipboard-setting.png)
 
+## Install from GitHub
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from [GitHub Releases](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases).
+2. In a dedicated test vault, place the three files in `.obsidian/plugins/just-simple-post-quantum-cipher/`. The `.obsidian` folder may be hidden in your file manager.
+3. In Obsidian Desktop, enable community plugins for that vault and turn on "Just Simple Post Quantum Notes".
+
 ## Build and try it locally
 
 You need Obsidian Desktop, Node.js 22.18 or later, and npm. From the repository directory, run:
@@ -66,7 +72,7 @@ npm ci
 npm run check
 ```
 
-Copy the contents of `dist` into `.obsidian/plugins/just-simple-post-quantum-cipher/` in a dedicated test vault. The `.obsidian` folder may be hidden in your file manager. In Obsidian, enable community plugins for that vault and turn on "Just Simple Post Quantum Notes". Use fictitious data in the review build.
+Follow the same installation steps with the `main.js`, `manifest.json`, and `styles.css` files generated in `dist`.
 
 ## Security review and reports
 
