@@ -1,5 +1,7 @@
 # Just Simple Post Quantum Notes
 
+"Post quantum" means the plugin uses cryptography designed to resist attacks from future quantum computers. Today's frontier AI models are already helping researchers find weaknesses in cryptography, and near-future models may uncover more. The plugin uses ML-KEM, one of the NIST post-quantum standards that OpenAI and Anthropic said were unaffected by the weaknesses they reported in December 2026. [Joint statement on recent advances in cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/).
+
 Write a note in Obsidian Desktop and lock it with its own passphrase. The plugin is free, open source, and works offline without an account or subscription.
 
 Use it for private Markdown notes such as recovery instructions, backup codes, or personal records. You edit the note in Obsidian. The file on disk contains encrypted data.
@@ -20,7 +22,7 @@ flowchart TD
     E --> L["Lock and clear the editor"]
 ```
 
-"Post quantum" means the plugin uses cryptography designed to resist attacks from future quantum computers. **ML-KEM-1024** protects material used to make the encryption key. **AES-256-GCM** encrypts the note and detects tampering. **Argon2id** makes each passphrase guess take time and memory. Someone who obtains the file can still try guesses offline, so use a strong passphrase made of randomly chosen words. [Technical details and standards](SECURITY.md#cryptographic-construction).
+**ML-KEM-1024** protects material used to make the encryption key. **AES-256-GCM** encrypts the note and detects tampering. **Argon2id** makes each passphrase guess take time and memory. Someone who obtains the file can still try guesses offline, so use a strong passphrase made of randomly chosen words. [Technical details and standards](SECURITY.md#cryptographic-construction).
 
 ## Create, read, and edit a note
 
