@@ -53,6 +53,8 @@ To allow them, open Obsidian's settings, select "Just Simple Post Quantum Notes"
 
 AES-256-GCM encrypts and authenticates the note. The file format also uses ML-KEM-1024, a NIST-standardized key encapsulation mechanism designed to resist attacks from future quantum computers. The passphrase protects all the key material needed to open the file. [NIST standard for ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) · [How the file format works](SECURITY.md#cryptographic-construction).
 
+While testing unreleased frontier AI models, researchers at OpenAI and Anthropic found weaknesses in some of the cryptography used on the internet. Findings like these are a reason to keep reviewing security assumptions. This project publishes its design and test results so others can examine them. [Joint statement on recent advances in cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/) · [Security notes and test scope](SECURITY.md).
+
 ## Install from GitHub
 
 1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.3.0 GitHub preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.3.0).
