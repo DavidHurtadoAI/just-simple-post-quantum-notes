@@ -1,7 +1,7 @@
-import { FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, TFile, setIcon, type App, type WorkspaceLeaf } from 'obsidian';
+import { FileSystemAdapter, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, TFile, setIcon, type App, type WorkspaceLeaf } from 'obsidian';
 import { createNote } from './crypto.ts';
 import { ConversionError, FILE_EXTENSION, NoteStore, encryptedPathFor } from './storage.ts';
-import { addPassphraseWarning, VaultView, VIEW_TYPE } from './view.ts';
+import { addPassphraseWarning, createPassphraseControls, VaultView, VIEW_TYPE } from './view.ts';
 
 const textEncoder = new TextEncoder();
 const MIN_PASSPHRASE_LENGTH = 10;
@@ -9,13 +9,23 @@ const useAlone = 'Use a dedicated vault with Just Simple Post Quantum Notes as i
 
 export default class JustSimpleVault extends Plugin {
   private active = false;
+  private preferences: Record<string, unknown> = {};
+  private settingsWrite = Promise.resolve();
 
-  onload(): void {
+  async onload(): Promise<void> {
     const adapter = this.app.vault.adapter;
     if (!(adapter instanceof FileSystemAdapter)) return;
+    try {
+      const saved: unknown = await this.loadData();
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) this.preferences = { ...saved };
+    } catch {
+      new Notice('Could not load note settings. Copying and cutting remain blocked.');
+    }
     const store = new NoteStore(adapter.getBasePath());
     this.active = true;
-    this.registerView(VIEW_TYPE, leaf => new VaultView(leaf, store, () => this.checkPlugins()));
+    this.registerView(VIEW_TYPE, leaf => new VaultView(
+      leaf, store, () => this.checkPlugins(), () => this.clipboardAllowed,
+    ));
     this.registerExtensions([FILE_EXTENSION], VIEW_TYPE);
     this.addCommand({
       id: 'create-note',
@@ -45,6 +55,19 @@ export default class JustSimpleVault extends Plugin {
     });
   }
 
+  get clipboardAllowed(): boolean {
+    return this.preferences.allowClipboard === true;
+  }
+
+  setClipboardAllowed(allowed: boolean): Promise<void> {
+    this.settingsWrite = this.settingsWrite.catch(() => {}).then(async () => {
+      const next = { ...this.preferences, allowClipboard: allowed };
+      await this.saveData(next);
+      this.preferences = next;
+    });
+    return this.settingsWrite;
+  }
+
   private async checkPlugins(): Promise<string> {
     try {
       const path = `${this.app.vault.configDir}/community-plugins.json`;
@@ -60,6 +83,10 @@ export default class JustSimpleVault extends Plugin {
 }
 
 class VaultSettings extends PluginSettingTab {
+  constructor(app: App, private readonly plugin: JustSimpleVault) {
+    super(app, plugin);
+  }
+
   display(): void {
     this.containerEl.empty();
     this.containerEl.createEl('h2', { text: 'Safe use' });
@@ -67,6 +94,20 @@ class VaultSettings extends PluginSettingTab {
     this.containerEl.createEl('p', {
       text: 'An open note locks after 30 seconds of inactivity. Typing keeps it unlocked. Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.',
     });
+    new Setting(this.containerEl)
+      .setName('Allow copying and cutting while the file is unlocked and you are editing')
+      .setDesc('This is less secure. Text can remain in the clipboard or its history after the note locks, and other apps may read or sync it.')
+      .addToggle(toggle => toggle.setValue(this.plugin.clipboardAllowed).onChange(async allowed => {
+        toggle.setDisabled(true);
+        try {
+          await this.plugin.setClipboardAllowed(allowed);
+        } catch {
+          toggle.setValue(this.plugin.clipboardAllowed);
+          new Notice('Could not save the clipboard setting.');
+        } finally {
+          toggle.setDisabled(false);
+        }
+      }));
     this.containerEl.createEl('h3', { text: 'Note encryption' });
     this.containerEl.createEl('p', {
       text: 'Each save uses ML-KEM-1024 (NIST FIPS 203) to encapsulate a fresh secret and AES-256-GCM to encrypt and authenticate the note. Argon2id derives the unlock key from the passphrase for that file.',
@@ -105,23 +146,24 @@ class CreateNoteModal extends Modal {
         text: 'After you confirm, this replaces the original Markdown file with an encrypted .mdx file. Older backups and File Recovery snapshots may still contain readable Markdown.',
       });
     }
-    const name = sourcePath ? undefined : form.createEl('label', { text: 'File name' }).createEl('input', {
+    addPassphraseWarning(form);
+    const controls = createPassphraseControls(form);
+    const { fields, status } = controls;
+    const name = sourcePath ? undefined : fields.createEl('label', { text: 'File name' }).createEl('input', {
       attr: { type: 'text', required: '', maxlength: '80', spellcheck: 'false' },
     });
-    addPassphraseWarning(form);
-    const first = form.createEl('label', { text: 'Passphrase' }).createEl('input', {
+    const first = fields.createEl('label', { text: 'Passphrase' }).createEl('input', {
       cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
     });
-    const second = form.createEl('label', { text: 'Confirm passphrase' }).createEl('input', {
+    const second = fields.createEl('label', { text: 'Confirm passphrase' }).createEl('input', {
       cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
     });
-    form.createEl('p', { cls: 'jsvault-hint', text: `Use at least ${MIN_PASSPHRASE_LENGTH} characters. Randomly chosen words are easier to remember and harder to guess.` });
-    const actions = form.createDiv({ cls: 'jsvault-actions' });
+    fields.createEl('p', { cls: 'jsvault-hint', text: `Use at least ${MIN_PASSPHRASE_LENGTH} characters. Randomly chosen words are easier to remember and harder to guess.` });
+    const actions = fields.createDiv({ cls: 'jsvault-actions' });
     const button = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: sourcePath ? 'Encrypt and replace' : 'Create' });
     actions.createEl('button', { type: 'button', text: 'Cancel' }).addEventListener('click', () => this.close());
-    const status = form.createEl('p', { cls: 'jsvault-status', attr: { role: 'status' } });
     form.addEventListener('submit', event => {
       event.preventDefault();
       if (this.creating) return;
@@ -138,7 +180,7 @@ class CreateNoteModal extends Modal {
       const password = textEncoder.encode(first.value);
       first.value = second.value = '';
       this.creating = button.disabled = true;
-      status.setText(sourcePath ? 'Encrypting Markdown note…' : 'Creating encrypted note…');
+      controls.showWorking(sourcePath ? 'Encrypting Markdown note…' : 'Creating encrypted note…');
       const operation = sourcePath ? this.convert(sourcePath, password) : this.create(`${title}.${FILE_EXTENSION}`, password);
       void operation.catch((error: unknown) => {
         if (this.closed) return;
@@ -148,6 +190,9 @@ class CreateNoteModal extends Modal {
         } else status.setText('Could not create the encrypted note. Check the file name and vault location.');
       }).finally(() => {
         this.creating = button.disabled = false;
+        if (this.closed) return;
+        controls.restoreFields();
+        if (form.ownerDocument.hasFocus()) first.focus({ preventScroll: true });
       });
     });
   }

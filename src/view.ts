@@ -24,6 +24,24 @@ export function addPassphraseWarning(form: HTMLElement): void {
   });
 }
 
+export function createPassphraseControls(form: HTMLFormElement) {
+  const fields = form.createDiv({ cls: 'jsvault-passphrase-fields' });
+  const status = form.createEl('p', { cls: 'jsvault-status', attr: { role: 'status' } });
+  return {
+    fields,
+    status,
+    showWorking(message: string) {
+      fields.hidden = true;
+      status.classList.add('is-working');
+      status.setText(message);
+    },
+    restoreFields() {
+      fields.hidden = false;
+      status.classList.remove('is-working');
+    },
+  };
+}
+
 interface Session {
   path: string;
   key: Awaited<ReturnType<typeof openNote>>['key'];
@@ -48,6 +66,7 @@ export class VaultView extends FileView {
     leaf: WorkspaceLeaf,
     private readonly store: NoteStore,
     private readonly checkPlugins: () => Promise<string>,
+    private readonly clipboardAllowed: () => boolean,
   ) {
     super(leaf);
   }
@@ -118,13 +137,13 @@ export class VaultView extends FileView {
     header.createEl('h2', { text: 'Encrypted note' });
     header.createEl('p', { cls: 'jsvault-hint', text: note.name });
     addPassphraseWarning(form);
-    const pass = form.createEl('label', { text: 'Passphrase' }).createEl('input', {
+    const controls = createPassphraseControls(form);
+    const pass = controls.fields.createEl('label', { text: 'Passphrase' }).createEl('input', {
       cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
     });
-    const actions = form.createDiv({ cls: 'jsvault-actions' });
+    const actions = controls.fields.createDiv({ cls: 'jsvault-actions' });
     const button = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: 'Unlock and edit' });
-    const status = form.createEl('p', { cls: 'jsvault-status', attr: { role: 'status' } });
     const warning = form.createEl('p', { cls: 'jsvault-warning' });
     void this.checkPlugins().then(message => warning.setText(message));
     form.addEventListener('submit', event => {
@@ -133,15 +152,19 @@ export class VaultView extends FileView {
       const password = encoder.encode(pass.value);
       pass.value = '';
       this.unlocking = button.disabled = true;
-      status.setText('Decrypting…');
+      controls.showWorking('Decrypting…');
       const epoch = this.epoch;
       void this.unlock(note, password, epoch)
         .catch(error => {
           if (epoch === this.epoch) {
-            status.setText(error instanceof VaultCryptoError ? error.message : 'Could not open the encrypted note.');
+            controls.status.setText(error instanceof VaultCryptoError ? error.message : 'Could not open the encrypted note.');
           }
         }).finally(() => {
-          if (epoch === this.epoch) this.unlocking = button.disabled = false;
+          if (epoch !== this.epoch) return;
+          this.unlocking = button.disabled = false;
+          if (!form.isConnected) return;
+          controls.restoreFields();
+          if (form.ownerDocument.hasFocus()) pass.focus({ preventScroll: true });
         });
     });
   }
@@ -176,7 +199,7 @@ export class VaultView extends FileView {
     this.contentEl.empty();
     const toolbar = this.contentEl.createDiv({ cls: 'jsvault-actions' });
     const button = toolbar.createEl('button', {
-      text: 'Save and lock', attr: { title: 'Save pending changes and lock this note' },
+      text: 'Save & lock', attr: { title: 'Save pending changes and lock this note' },
     });
     button.addEventListener('click', () => void this.lock());
     toolbar.createEl('button', {
@@ -187,9 +210,11 @@ export class VaultView extends FileView {
     });
     const activity = () => { this.recordActivity(); return false; };
     const editorHost = this.contentEl.createDiv({ cls: 'jsvault-editor' });
-    const progress = this.contentEl.createEl('progress', {
+    const footer = this.contentEl.createEl('label', { cls: 'jsvault-idle-footer' });
+    footer.createSpan({ text: 'Time to auto-lock and save' });
+    const progress = footer.createEl('progress', {
       cls: 'jsvault-idle-progress',
-      attr: { 'aria-label': 'Time until automatic lock', title: 'Locks after 30 seconds of inactivity' },
+      attr: { title: 'Locks after 30 seconds of inactivity' },
     });
     progress.max = AUTO_LOCK_MS;
     const editor = new EditorView({
@@ -204,8 +229,8 @@ export class VaultView extends FileView {
             'aria-label': 'Private note', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off',
           }),
           EditorView.domEventHandlers({
-            copy: event => this.preventExport(event),
-            cut: event => this.preventExport(event),
+            copy: event => !this.clipboardAllowed() && this.preventExport(event),
+            cut: event => !this.clipboardAllowed() && this.preventExport(event),
             dragstart: event => this.preventExport(event),
             keydown: activity,
             pointerdown: activity,

@@ -116,6 +116,43 @@
   display: none;
 }
 
+.jsvault-passphrase-fields {
+  display: grid;
+  gap: var(--size-4-4);
+}
+
+.jsvault-passphrase-fields[hidden] {
+  display: none;
+}
+
+.jsvault-status.is-working {
+  align-items: center;
+  display: flex;
+  gap: var(--size-4-3);
+  min-height: 2rem;
+}
+
+.jsvault-status.is-working::before {
+  animation: jsvault-spin 0.8s linear infinite;
+  border: 2px solid var(--background-modifier-border);
+  border-radius: 50%;
+  border-top-color: var(--interactive-accent);
+  content: '';
+  flex: 0 0 auto;
+  height: 1em;
+  width: 1em;
+}
+
+@keyframes jsvault-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jsvault-status.is-working::before {
+    animation: none;
+  }
+}
+
 .jsvault-warning {
   color: var(--text-warning);
 }
@@ -139,14 +176,21 @@
   font-size: var(--font-text-size);
 }
 
+.jsvault-idle-footer {
+  color: var(--text-muted);
+  display: grid;
+  flex: 0 0 auto;
+  font-size: var(--font-ui-small);
+  gap: var(--size-4-1);
+  margin-top: var(--size-4-3);
+}
+
 .jsvault-idle-progress {
   appearance: none;
   border: 0;
   border-radius: var(--radius-m);
   display: block;
-  flex: 0 0 auto;
   height: 0.65rem;
-  margin-top: var(--size-4-3);
   overflow: hidden;
   width: 100%;
 }

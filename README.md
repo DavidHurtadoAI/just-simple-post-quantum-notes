@@ -29,7 +29,7 @@ flowchart TD
 1. **Use a dedicated vault.** A vault is Obsidian's name for a folder of notes. Keep this as its only community plugin and close your other vaults before unlocking a note.
 2. Open the command palette and run "Just Simple Post Quantum Notes: Create encrypted note". Choose a file name that you are comfortable leaving visible. Set a passphrase of at least 10 characters for this note and keep a copy somewhere separate and safe. A lost passphrase means losing access to the note.
 3. Open the new `.mdx` file, enter its passphrase, and choose "Unlock and edit". The editor saves changes in encrypted form after you pause typing. Choose "Save changes" to save immediately and keep the note open.
-4. Choose "Save and lock" when you finish. The editor saves pending changes and asks for your passphrase the next time you open it. The bar below the editor drains after each pause and refills when you type. The note locks after 30 seconds of inactivity. Use "Lock encrypted notes" in the command palette to lock every open encrypted note.
+4. Choose "Save & lock" when you finish. The editor saves pending changes and asks for your passphrase the next time you open it. The "Time to auto-lock and save" bar below the editor drains after each pause and refills when you type. The note locks after 30 seconds of inactivity. Use "Lock encrypted notes" in the command palette to lock every open encrypted note.
 
 ## Encrypt an existing note
 
@@ -48,6 +48,14 @@ The plugin writes the encrypted file before removing the original. If the origin
 The contents of the note are encrypted on disk. File names, locations, and approximate sizes are visible. Ordinary Markdown files elsewhere in the vault follow Obsidian's normal storage rules.
 
 While you read or edit an unlocked note, its text is in memory. Keep the computer and its Obsidian installation trusted, because other software with access to that session may be able to read what you enter or display. [Threat model](SECURITY.md#files-memory-and-threat-model) · [Obsidian plugin security](https://obsidian.md/help/plugin-security).
+
+## Copy and paste
+
+You can paste into an unlocked note. Copying and cutting are off by default.
+
+To allow them, open Obsidian's settings, select "Just Simple Post Quantum Notes", and turn on "Allow copying and cutting while the file is unlocked and you are editing". Text you copy or cut can stay in your clipboard or clipboard history after the note locks. Other apps may read or sync it.
+
+![The Allow copying and cutting setting in Obsidian, shown turned off with the clipboard security warning](docs/clipboard-setting.png)
 
 ## Build and try it locally
 
