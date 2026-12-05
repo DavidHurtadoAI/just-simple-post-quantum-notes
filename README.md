@@ -6,7 +6,7 @@ I built this to make it easier for people who already use Obsidian to keep a few
 
 While testing unreleased frontier AI models, researchers at OpenAI and Anthropic found weaknesses in some of the cryptography used on the internet. That work is part of why this project publishes its design and test results for others to review. [Joint statement on recent advances in cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/) · [Security notes and test scope](SECURITY.md).
 
-**This is an early preview.** Use fictitious data while independent security review is pending. Feedback on what works, what is confusing, and what needs more testing is welcome.
+**This is an early preview.** Take time to test it thoroughly with fictitious data until you feel comfortable using it. Independent security review is still pending. Feedback on what works, what is confusing, and what needs more testing is welcome.
 
 ## Try an encrypted note
 
