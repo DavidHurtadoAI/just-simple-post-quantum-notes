@@ -1,0 +1,54 @@
+.jsvault-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.jsvault-form {
+  display: grid;
+  gap: var(--size-4-3);
+  margin: var(--size-4-6) auto;
+  max-width: 32rem;
+  width: 100%;
+}
+
+.jsvault-form label {
+  display: grid;
+  gap: var(--size-4-1);
+}
+
+.jsvault-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-3);
+}
+
+.jsvault-actions span,
+.jsvault-status {
+  color: var(--text-muted);
+}
+
+.jsvault-status:empty,
+.jsvault-warning:empty {
+  display: none;
+}
+
+.jsvault-warning {
+  color: var(--text-warning);
+}
+
+.jsvault-editor {
+  flex: 1;
+  min-height: 0;
+  margin-top: var(--size-4-4);
+}
+
+.jsvault-editor .cm-editor {
+  height: 100%;
+}
+
+.jsvault-editor .cm-content {
+  font-family: var(--font-text);
+  font-size: var(--font-text-size);
+}

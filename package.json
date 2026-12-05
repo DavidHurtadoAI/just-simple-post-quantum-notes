@@ -1,0 +1,33 @@
+{
+  "name": "just-simple-post-quantum-cipher",
+  "version": "0.1.2",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "test": "node --experimental-transform-types --disable-warning=ExperimentalWarning --test tests/*.test.mjs",
+    "check": "npm test && npm run build"
+  },
+  "dependencies": {
+    "@codemirror/lang-markdown": "6.5.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "6.8.1",
+    "@codemirror/language": "6.11.3",
+    "@codemirror/state": "6.5.0",
+    "@codemirror/view": "6.38.6",
+    "@types/node": "22.15.3",
+    "esbuild": "0.25.12",
+    "obsidian": "1.13.1",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "moment": "2.31.0"
+  }
+}
