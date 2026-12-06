@@ -12,7 +12,7 @@ You may have heard about recent discoveries in cryptography and the call to move
 
 | Create a note | Unlock a note |
 | :---: | :---: |
-| <a href="docs/encrypted-note-create.png"><img src="docs/encrypted-note-create.png" width="250" alt="The encrypted note creation dialog showing the passphrase strength meter"></a> | <a href="docs/encrypted-note-unlock.png"><img src="docs/encrypted-note-unlock.png" width="315" alt="The encrypted note unlock screen with an empty passphrase field and a warning about losing the passphrase"></a> |
+| <a href="docs/encrypted-note-create.png"><img src="docs/encrypted-note-create.png" width="280" alt="The encrypted note creation dialog showing the passphrase strength meter"></a> | <a href="docs/encrypted-note-unlock.png"><img src="docs/encrypted-note-unlock.png" width="350" alt="The encrypted note unlock screen with an empty passphrase field and a warning about losing the passphrase"></a> |
 
 ## Try an encrypted note
 
