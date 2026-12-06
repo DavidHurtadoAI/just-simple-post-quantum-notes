@@ -55,6 +55,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
+          test -s "$RUNNER_TEMP/release-notes.md"
           gh release create "$GITHUB_REF_NAME" dist/main.js dist/manifest.json dist/styles.css \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --notes-from-tag \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --notes-file "$RUNNER_TEMP/release-notes.md" \
             --title "Just Simple Post Quantum Notes $GITHUB_REF_NAME"
