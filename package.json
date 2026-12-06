@@ -1,6 +1,6 @@
 {
   "name": "just-simple-post-quantum-cipher",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -16,6 +16,7 @@
     "@codemirror/lang-markdown": "6.5.0",
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
+    "@types/node": "22.15.3",
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
     "@zxcvbn-ts/language-en": "4.1.2",
@@ -26,7 +27,6 @@
     "@codemirror/language": "6.11.3",
     "@codemirror/state": "6.5.0",
     "@codemirror/view": "6.38.6",
-    "@types/node": "22.15.3",
     "esbuild": "0.25.12",
     "obsidian": "1.13.1",
     "typescript": "5.9.3"

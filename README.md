@@ -78,7 +78,7 @@ AES-256-GCM encrypts and authenticates the note. The file format also uses ML-KE
 
 ## Install from GitHub
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.4.1 release on GitHub](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.4.1).
+1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.4.2 release on GitHub](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.4.2).
 2. In your vault, place the three files in `.obsidian/plugins/just-simple-post-quantum-cipher/`. The `.obsidian` folder may be hidden in your file manager.
 3. In Obsidian Desktop, enable community plugins for that vault and turn on "Just Simple Post Quantum Notes".
 
