@@ -2,11 +2,15 @@
 
 Write a note in Obsidian Desktop and lock it with its own passphrase. The plugin is free, open source, and works offline without an account or subscription.
 
-I built this to make it easier for people who already use Obsidian to keep a few private notes encrypted on disk.
+"Post Quantum" is a big name for a small plugin. I built this to make it easier for people who already use Obsidian to keep a few private notes encrypted on disk.
+
+Use it for a handful of sensitive notes, such as passwords, backup codes, or recovery instructions. Each file has its own passphrase. You'll enter that passphrase every time you unlock the file, whether you're opening a different encrypted note or returning to one that has locked. That extra step makes the plugin a better fit for occasional access to secrets than for everyday notes across a vault.
 
 You may have heard about recent discoveries in cryptography and the call to move faster toward post-quantum standards. While testing unreleased frontier AI models, researchers at OpenAI and Anthropic found weaknesses in some of the cryptography used on the internet. That work is part of why this project publishes its design and test results for others to review. [Joint statement on recent advances in cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/) · [Security notes and test scope](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/blob/main/SECURITY.md).
 
 **This is an early preview.** Take time to test it thoroughly with fictitious data until you feel comfortable using it. Independent security review is still pending. Feedback on what works, what is confusing, and what needs more testing is welcome.
+
+![The plugin's encrypted note unlock screen with an empty passphrase field and a warning about losing your passphrase](docs/encrypted-note-unlock.png)
 
 ## Try an encrypted note
 
