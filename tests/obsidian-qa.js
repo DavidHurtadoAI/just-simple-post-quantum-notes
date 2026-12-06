@@ -89,9 +89,6 @@ void (async () => {
       expect(!Buffer.from(content).includes(marker), 'Plaintext persisted');
       const cache = app.metadataCache.getFileCache(file);
       expect(!cache?.headings?.length && !JSON.stringify(cache ?? {}).includes(marker), 'Cleartext indexed by Obsidian');
-      window.dispatchEvent(new Event('blur'));
-      expect(here('.cm-editor'), 'Window blur locked the editor immediately');
-
       state.step = 'checking that typing resets the 30-second inactivity timer';
       await new Promise(resolve => setTimeout(resolve, 16_000));
       expect(here('.cm-editor'), 'The editor locked before 30 seconds');
@@ -184,6 +181,63 @@ void (async () => {
         view.store = store;
         await view.lock();
       }
+
+      await unlock();
+      await wait('editor open for window blur test', () => view.session, 40000);
+      append('\nJSPQ-test-window-blur');
+      window.dispatchEvent(new Event('blur'));
+      expect(!here('.cm-editor'), 'Window blur left the editor visible');
+      await wait('window blur locks the note', () => !view.session && here('form'));
+      window.dispatchEvent(new Event('focus'));
+      expect(here('form') && !here('.cm-editor'), 'Window focus reopened the note');
+      await unlock();
+      await wait('window blur saved the pending edits', () => here('.cm-content')?.textContent.includes('JSPQ-test-window-blur'), 40000);
+
+      let otherLeaf;
+      try {
+        view.store = {
+          read: path => store.read(path),
+          async save() { throw new Error('Simulated test write failure'); },
+        };
+        append('\nJSPQ-test-tab-switch-draft');
+        otherLeaf = app.workspace.getLeaf('tab');
+        app.workspace.setActiveLeaf(otherLeaf, { focus: true });
+        await Promise.resolve();
+        expect(!here('.cm-editor'), 'Changing tabs left the editor visible');
+        await wait('tab switch locks even when both writes fail', () => !view.session && here('form'));
+        expect(view.draft?.sealed instanceof Uint8Array && view.draft.text === undefined, 'The paused draft was not encrypted');
+        expect(!view.contentEl.textContent.includes('JSPQ-test-tab-switch-draft'), 'The locked view shows the draft text');
+        expect(here('.jsvault-warning').textContent.includes('unsaved changes in memory'), 'Missing locked draft warning');
+        otherLeaf.detach();
+        otherLeaf = undefined;
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        expect(!here('.cm-editor'), 'Returning to the tab reopened the note');
+        await unlock('wrong draft passphrase');
+        await wait('the draft rejects an incorrect passphrase', () => here('.jsvault-status')?.textContent.includes('Incorrect passphrase'), 40000);
+        expect(!here('.cm-editor') && view.draft?.sealed, 'An incorrect passphrase revealed or discarded the draft');
+        view.store = store;
+        await unlock();
+        await wait('the correct passphrase restores all draft edits', () => here('.cm-content')?.textContent.includes('JSPQ-test-tab-switch-draft'), 40000);
+        expect(view.session.dirty && view.session.saveFailed && !view.draft, 'The restored draft falsely shows as saved');
+      } finally {
+        view.store = store;
+        otherLeaf?.detach();
+      }
+
+      const doc = view.contentEl.ownerDocument;
+      const hidden = Object.getOwnPropertyDescriptor(doc, 'hidden');
+      expect(view.session && here('.cm-editor'), 'The visibility test must start with an unlocked note');
+      try {
+        Object.defineProperty(doc, 'hidden', { configurable: true, value: true });
+        doc.dispatchEvent(new Event('visibilitychange'));
+        expect(!here('.cm-editor'), 'Hiding the document left the editor visible');
+        await wait('hiding the document locks the note', () => !view.session && here('form'));
+      } finally {
+        if (hidden) Object.defineProperty(doc, 'hidden', hidden);
+        else delete doc.hidden;
+        doc.dispatchEvent(new Event('visibilitychange'));
+      }
+      expect(here('form') && !here('.cm-editor'), 'Returning visibility reopened the note');
     }
 
     const sourcePath = 'Pruebas/Markdown context menu QA ' + Date.now() + '.md';
@@ -210,8 +264,10 @@ void (async () => {
     const editorChecks = [
       '.md_ registered and .mdx unsupported', 'nineteen characters rejected', 'twenty characters accepted', 'large passphrase inputs',
       'wrong passphrase rejected', 'native typing edits the note', 'encrypted autosave', 'no Markdown cache',
-      'blur keeps the editor open', 'typing resets visible 30-second countdown', 'idle lock and reopen',
+      'typing resets visible 30-second countdown', 'idle lock and reopen',
       'lock waits for disk', 'failed writes keep unsaved edits open', 'retry saves all edits', 'encrypted recovery copy is reused',
+      'window blur hides and locks the note and saves pending edits', 'tab switch locks with an encrypted unsaved draft',
+      'the draft requires the original passphrase', 'hidden document locks the note',
     ];
     state.checks = [
       ...(markdownMenuOnly ? [] : editorChecks),

@@ -11,6 +11,8 @@ An attacker with a copy of the file can test passphrase guesses offline. The str
 
 Each note has one passphrase that the user enters at creation and unlock. Creating a note requires at least 20 characters. The plugin clears the passphrase buffer it controls after deriving the key. It stores the Argon2id salt and the encrypted unlock secret in the file, which makes offline verification of guesses possible.
 
+Automated tests check the JavaScript implementation against the Argon2id vector in RFC 9106 section 5.3. A second test simulates Electron reporting native Argon2 as unsupported and compares the fallback output with an independently computed value using this file format's parameters.
+
 ## Binary format v1
 
 | Bytes | Field |
@@ -32,9 +34,10 @@ The plugin preserves the encrypted unlock header when editing and generates a ne
 - On save, the plugin creates a temporary file with restrictive permissions and writes encrypted bytes to it. After writing and syncing the temporary file, it replaces the previous file with `rename`. Initial creation uses a hard link to publish the complete file without replacing an existing file of the same name. This requires a local file system that supports hard links, such as NTFS. Recovery copies created by the plugin are encrypted.
 - Forced termination can leave an encrypted temporary file and lose edits that have yet to be saved. Conflict detection checks the original file just before replacing it. An external edit that lands between the check and the replacement can escape detection.
 - After a failed save to the original file, the editor attempts to write an encrypted recovery copy. Once that copy is written, the editing session reuses it for subsequent saves with the same conflict check used on the original. The editor reports the copy's path.
-- A manual or automatic lock waits for the latest edits to be written to the original file or a recovery copy. If the editor cannot encrypt or write the changes, it keeps them in memory, displays a warning, and pauses auto-lock until a save succeeds. Navigation, teardown, or process termination can still discard changes that have yet to reach disk.
+- A manual or inactivity lock waits for the latest edits to be written to the original file or a recovery copy. If the editor cannot encrypt or write the changes, it keeps them in memory, displays a warning, and pauses the inactivity timer until a save succeeds.
+- Changing the active tab, losing window focus, or hiding the window immediately removes the editor from the view and starts a lock. If the writes fail, a sealed draft with the latest changes stays in memory. If sealing itself fails, the draft text stays in memory until the user enters the original passphrase again. The editor and its key buffers are cleared after either save outcome. Navigation, teardown, or process termination can still discard changes that have yet to reach disk.
 - The plugin's editor view uses its own save path. Plaintext is present in editor memory, including the undo history during editing. Locking destroys the editor view and clears the key buffers controlled by the plugin. JavaScript and Web Crypto manage other internal copies.
-- Opening an encrypted note starts a 30-second inactivity timer. Editor activity resets it. Switching tabs or losing window focus can leave a note unlocked until the timer expires.
+- Opening an encrypted note starts a 30-second inactivity timer. Editor activity resets it.
 - The operating system can page memory, hibernate, or produce memory dumps. A compromised process or malicious plugin with access to the session can try to capture input or visible content. A dedicated vault reduces exposure while sharing Obsidian's execution environment. [Obsidian plugin security](https://obsidian.md/help/plugin-security).
 - The clipboard setting controls copy and cut events in the editor. When enabled, text can persist in the system clipboard or its history after locking, and other apps may read or sync it.
 - File names, locations, timestamps, and approximate sizes are visible. Authenticated encryption detects modifications to the file. An attacker with write access can delete it or restore a previously valid encrypted version.

@@ -45,7 +45,7 @@ export default class JustSimpleVault extends Plugin {
   onunload(): void {
     this.active = false;
     this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach((leaf: WorkspaceLeaf) => {
-      if (leaf.view instanceof VaultView) void leaf.view.lock({ closing: true });
+      if (leaf.view instanceof VaultView) void leaf.view.lock('closing');
     });
   }
 
@@ -86,7 +86,7 @@ class VaultSettings extends PluginSettingTab {
     this.containerEl.createEl('h2', { text: 'Safe use' });
     this.containerEl.createEl('p', { text: useAlone });
     this.containerEl.createEl('p', {
-      text: 'An open note locks after 30 seconds of inactivity. Typing keeps it unlocked. Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.',
+      text: 'Notes lock when you leave the tab, when the window loses focus or is hidden, or after 30 seconds of inactivity. Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.',
     });
     new Setting(this.containerEl)
       .setName('Allow copying and cutting while the file is unlocked and you are editing')

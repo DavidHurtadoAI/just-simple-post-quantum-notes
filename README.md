@@ -13,7 +13,7 @@ While testing unreleased frontier AI models, researchers at OpenAI and Anthropic
 1. Use a dedicated test vault with this as its only community plugin. Close other vaults before unlocking a note.
 2. In the command palette, run "Just Simple Post Quantum Notes: Create encrypted note". Choose a file name you are comfortable leaving visible and set a passphrase of at least 20 characters. The plugin creates an empty `.md_` file.
 3. Open the file, enter its passphrase, and choose "Unlock and edit". Write directly in the encrypted-note editor. It saves encrypted changes after you pause typing. Choose "Save changes" to start a save and keep editing.
-4. Choose "Save & lock" to save pending changes and clear the editor. The editor waits for the save to succeed, including to a recovery copy if needed. The "Time to auto-lock and save" bar shows the 30-second inactivity timer, which resets when you type. The command palette also has "Lock encrypted notes" for all open encrypted notes.
+4. Choose "Save & lock" to save pending changes and clear the editor. Switching tabs, leaving Obsidian, or hiding its window immediately hides the note and starts locking it. The "Time to auto-lock and save" bar shows the 30-second inactivity timer, which resets when you type. The command palette also has "Lock encrypted notes" for all open encrypted notes.
 
 Each note has its own passphrase, which you enter each time you unlock it. Keep a copy of it somewhere safe and separate from the file. Losing the passphrase means losing access to the note.
 
@@ -41,7 +41,7 @@ Create the encrypted note before entering private content. Information previousl
 
 - Back up your encrypted `.md_` files and keep their passphrases separately. If you synchronize your vault, check that your sync tool includes these binary files.
 - If a save to the original file fails, the plugin tries to save to an encrypted recovery copy. The editor shows its file name and continues saving to that copy while the note stays open. Open the copy with the original passphrase.
-- If both writes fail, the editor keeps the unsaved changes in memory and pauses auto-lock. Keep the note open and retry with "Save changes" or "Save & lock". Closing the note or losing the Obsidian process can lose edits that have yet to reach disk. [Forced-close test results](SECURITY.md#local-forced-close-testing).
+- If both writes fail, the unsaved changes stay in memory. When the note locks because you left it or its window became hidden, enter its passphrase again to recover those changes and retry saving. Closing the note or losing the Obsidian process can lose edits that have yet to reach disk. [Forced-close test results](SECURITY.md#local-forced-close-testing).
 
 ## Copy and paste
 
@@ -57,11 +57,11 @@ AES-256-GCM encrypts and authenticates the note. The file format also uses ML-KE
 
 ## Install from GitHub
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.3.0 GitHub preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.3.0).
+1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.3.1 GitHub preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.3.1).
 2. In a dedicated test vault, place the three files in `.obsidian/plugins/just-simple-post-quantum-cipher/`. The `.obsidian` folder may be hidden in your file manager.
 3. In Obsidian Desktop, enable community plugins for that vault and turn on "Just Simple Post Quantum Notes".
 
-The 0.3.0 preview opens `.md_` notes. The [0.2.0 preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.2.0) is available for existing `.mdx` notes.
+The 0.3.1 preview opens `.md_` notes. The [0.2.0 preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.2.0) is available for existing `.mdx` notes.
 
 ## Build and try it locally
 

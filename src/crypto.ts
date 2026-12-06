@@ -68,7 +68,7 @@ function aes(iv: Bytes, additionalData: Bytes): AesGcmParams {
   return { name: 'AES-GCM', iv, additionalData, tagLength: 128 };
 }
 
-async function derivePassword(password: Bytes, salt: Bytes): Promise<Bytes> {
+export async function derivePassword(password: Bytes, salt: Bytes): Promise<Bytes> {
   const argon2 = nativeArgon2;
   if (argon2) {
     try {
