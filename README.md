@@ -40,6 +40,8 @@ In one local Obsidian test, the JavaScript implementation of Argon2id took about
 
 The plugin writes the **note body** to disk as encrypted data. File names, locations, timestamps, and approximate sizes are visible. While the note is unlocked, its text is in editor memory. Software with access to the session can read it, and the operating system can copy memory to disk through paging, hibernation, or crash dumps. [Threat model](SECURITY.md#files-memory-and-threat-model).
 
+The plugin uses Node's filesystem API to save encrypted `.md_` notes. It checks that the note's destination is inside the vault, writes and syncs an encrypted temporary file next to the note, then replaces the previous file. This is the direct filesystem access shown in Obsidian's review. [Save and recovery details](SECURITY.md#files-memory-and-threat-model).
+
 While a note is unlocked on Windows or macOS, the plugin asks Obsidian Desktop to protect the entire window containing the note. Compatible Windows capture tools exclude the window or show it as black. Testing on a Mac is still pending, and macOS apps that use ScreenCaptureKit can still capture the window. An external camera, including a phone, can always photograph the screen. [Electron's capture protection](https://www.electronjs.org/docs/latest/api/browser-window#winsetcontentprotectionenable-macos-windows).
 
 **For important secrets, I recommend a dedicated vault.** Keep this as its only community plugin and close other vaults before unlocking a note. A malicious plugin running in Obsidian can capture the passphrase you type or read the text while the note is unlocked. Using a dedicated vault this way reduces exposure to other plugins. [Obsidian plugin security](https://obsidian.md/help/plugin-security).
@@ -76,7 +78,7 @@ AES-256-GCM encrypts and authenticates the note. The file format also uses ML-KE
 
 ## Install from GitHub
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.4.0 GitHub preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.4.0).
+1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.4.1 release on GitHub](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.4.1).
 2. In your vault, place the three files in `.obsidian/plugins/just-simple-post-quantum-cipher/`. The `.obsidian` folder may be hidden in your file manager.
 3. In Obsidian Desktop, enable community plugins for that vault and turn on "Just Simple Post Quantum Notes".
 

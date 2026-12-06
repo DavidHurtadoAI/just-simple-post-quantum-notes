@@ -4,11 +4,9 @@ import type { Range } from '@codemirror/state';
 
 class BulletWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
-    const bullet = view.dom.ownerDocument.createElement('span');
-    bullet.className = 'jsvault-preview-list-marker';
-    bullet.textContent = '•';
-    bullet.setAttribute('aria-hidden', 'true');
-    return bullet;
+    return view.dom.ownerDocument.createDocumentFragment().createSpan({
+      cls: 'jsvault-preview-list-marker', text: '•', attr: { 'aria-hidden': 'true' },
+    });
   }
 }
 
@@ -22,11 +20,10 @@ class TaskWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const input = view.dom.ownerDocument.createElement('input');
-    input.type = 'checkbox';
-    input.className = 'jsvault-preview-task';
+    const input = view.dom.ownerDocument.createDocumentFragment().createEl('input', {
+      cls: 'jsvault-preview-task', attr: { type: 'checkbox', 'aria-label': 'Task completed' },
+    });
     input.checked = this.checked;
-    input.setAttribute('aria-label', 'Task completed');
     input.addEventListener('mousedown', event => event.preventDefault());
     input.addEventListener('change', () => {
       view.dispatch({ changes: { from: this.from + 1, to: this.from + 2, insert: input.checked ? 'x' : ' ' } });

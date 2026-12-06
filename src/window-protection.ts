@@ -1,3 +1,5 @@
+import { Platform } from 'obsidian';
+
 interface CaptureWindow {
   id: number;
   isDestroyed(): boolean;
@@ -9,17 +11,24 @@ interface Protection {
   window: CaptureWindow;
   users: number;
   enabledHere: boolean;
-  releaseTimer?: ReturnType<typeof setTimeout>;
+  releaseTimer?: number;
 }
 
 const protections = new Map<number, Protection>();
 
+function isCaptureWindow(value: unknown): value is CaptureWindow {
+  return typeof value === 'object' && value !== null
+    && 'id' in value && typeof value.id === 'number'
+    && 'isDestroyed' in value && typeof value.isDestroyed === 'function'
+    && 'isContentProtected' in value && typeof value.isContentProtected === 'function'
+    && 'setContentProtection' in value && typeof value.setContentProtection === 'function';
+}
+
 export function protectNoteWindow(win: Window | null): (() => void) | undefined {
-  if (!win || (process.platform !== 'win32' && process.platform !== 'darwin')) return;
+  if (!win || !Platform.isDesktopApp || (!Platform.isWin && !Platform.isMacOS)) return;
   try {
-    const target = win as Window & { electronWindow?: CaptureWindow };
-    const nativeWindow = target.electronWindow;
-    if (!nativeWindow || nativeWindow.isDestroyed()) return;
+    const nativeWindow: unknown = Reflect.get(win, 'electronWindow');
+    if (!isCaptureWindow(nativeWindow) || nativeWindow.isDestroyed()) return;
 
     const id = nativeWindow.id;
     let protection = protections.get(id);
@@ -29,7 +38,7 @@ export function protectNoteWindow(win: Window | null): (() => void) | undefined 
       protection = { window: nativeWindow, users: 0, enabledHere };
       protections.set(id, protection);
     }
-    clearTimeout(protection.releaseTimer);
+    window.clearTimeout(protection.releaseTimer);
     protection.users++;
 
     let active = true;
@@ -40,7 +49,7 @@ export function protectNoteWindow(win: Window | null): (() => void) | undefined 
       acquired.users--;
       if (acquired.users > 0) return;
       // Give the lock screen time to replace the last frame of the editor.
-      acquired.releaseTimer = setTimeout(() => {
+      acquired.releaseTimer = window.setTimeout(() => {
         protections.delete(id);
         try {
           if (acquired.enabledHere && !acquired.window.isDestroyed()) acquired.window.setContentProtection(false);

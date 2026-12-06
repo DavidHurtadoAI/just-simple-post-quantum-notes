@@ -1,4 +1,4 @@
-import { FileSystemAdapter, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, type App, type WorkspaceLeaf } from 'obsidian';
+import { FileSystemAdapter, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, type App, type SettingDefinitionItem, type WorkspaceLeaf } from 'obsidian';
 import { createNote } from './crypto.ts';
 import { estimatePassphraseStrength } from './passphrase-strength.ts';
 import { FILE_EXTENSION, NoteStore } from './storage.ts';
@@ -7,6 +7,13 @@ import { addPassphraseWarning, createPassphraseControls, VaultView, VIEW_TYPE } 
 const textEncoder = new TextEncoder();
 const MIN_PASSPHRASE_LENGTH = 20;
 const useAlone = 'Use a dedicated vault with Just Simple Post Quantum Notes as its only community plugin. Close other vaults before unlocking a note.';
+const locking = 'Notes lock when you leave the tab, when the window loses focus or is hidden, or after 30 seconds of inactivity. Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.';
+const clipboard = {
+  name: 'Allow copying and cutting while the file is unlocked and you are editing',
+  desc: 'This is less secure. Text can remain in the clipboard or its history after the note locks, and other apps may read or sync it.',
+};
+const noteEncryption = 'AES-256-GCM encrypts the note body. The file format uses ML-KEM-1024 (NIST FIPS 203), and Argon2id derives the unlock key from the passphrase. Anyone with a copy of the file can test passphrase guesses offline.';
+const notePrivacy = 'The plugin saves the note body as encrypted data. While a note is unlocked, its text is in editor memory. Use fictitious data while independent security review is pending.';
 
 export default class JustSimpleVault extends Plugin {
   private active = false;
@@ -82,34 +89,47 @@ class VaultSettings extends PluginSettingTab {
     super(app, plugin);
   }
 
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      {
+        type: 'group', heading: 'Safe use', items: [
+          { name: 'Dedicated vault', desc: useAlone },
+          { name: 'Locking and passphrases', desc: locking },
+          { ...clipboard, render: setting => this.renderClipboardToggle(setting) },
+        ],
+      },
+      {
+        type: 'group', heading: 'Note encryption', items: [
+          { name: 'Encryption and passphrases', desc: noteEncryption },
+          { name: 'While a note is unlocked', desc: notePrivacy },
+        ],
+      },
+    ];
+  }
+
   display(): void {
     this.containerEl.empty();
-    this.containerEl.createEl('h2', { text: 'Safe use' });
+    new Setting(this.containerEl).setName('Safe use').setHeading();
     this.containerEl.createEl('p', { text: useAlone });
-    this.containerEl.createEl('p', {
-      text: 'Notes lock when you leave the tab, when the window loses focus or is hidden, or after 30 seconds of inactivity. Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.',
-    });
-    new Setting(this.containerEl)
-      .setName('Allow copying and cutting while the file is unlocked and you are editing')
-      .setDesc('This is less secure. Text can remain in the clipboard or its history after the note locks, and other apps may read or sync it.')
-      .addToggle(toggle => toggle.setValue(this.plugin.clipboardAllowed).onChange(async allowed => {
-        toggle.setDisabled(true);
-        try {
-          await this.plugin.setClipboardAllowed(allowed);
-        } catch {
-          toggle.setValue(this.plugin.clipboardAllowed);
-          new Notice('Could not save the clipboard setting.');
-        } finally {
-          toggle.setDisabled(false);
-        }
-      }));
-    this.containerEl.createEl('h3', { text: 'Note encryption' });
-    this.containerEl.createEl('p', {
-      text: 'AES-256-GCM encrypts the note body. The file format uses ML-KEM-1024 (NIST FIPS 203), and Argon2id derives the unlock key from the passphrase. Anyone with a copy of the file can test passphrase guesses offline.',
-    });
-    this.containerEl.createEl('p', {
-      text: 'The plugin saves the note body as encrypted data. While a note is unlocked, its text is in editor memory. Use fictitious data while independent security review is pending.',
-    });
+    this.containerEl.createEl('p', { text: locking });
+    this.renderClipboardToggle(new Setting(this.containerEl).setName(clipboard.name).setDesc(clipboard.desc));
+    new Setting(this.containerEl).setName('Note encryption').setHeading();
+    this.containerEl.createEl('p', { text: noteEncryption });
+    this.containerEl.createEl('p', { text: notePrivacy });
+  }
+
+  private renderClipboardToggle(setting: Setting): void {
+    setting.addToggle(toggle => toggle.setValue(this.plugin.clipboardAllowed).onChange(async allowed => {
+      toggle.setDisabled(true);
+      try {
+        await this.plugin.setClipboardAllowed(allowed);
+      } catch {
+        toggle.setValue(this.plugin.clipboardAllowed);
+        new Notice('Could not save the clipboard setting.');
+      } finally {
+        toggle.setDisabled(false);
+      }
+    }));
   }
 }
 
@@ -149,9 +169,10 @@ class CreateNoteModal extends Modal {
     const bars = meter.createDiv({ cls: 'jsvault-strength-bars', attr: { 'aria-hidden': 'true' } });
     for (let index = 0; index < 3; index++) bars.createSpan();
     const tip = meter.createEl('p', { cls: 'jsvault-hint', text: 'Enter a passphrase to see an estimate.' });
-    let strengthTimer: ReturnType<typeof setTimeout> | undefined;
+    const formWindow = form.win;
+    let strengthTimer: number | undefined;
     const updateStrength = () => {
-      clearTimeout(strengthTimer);
+      formWindow.clearTimeout(strengthTimer);
       const length = Array.from(first.value).length;
       lengthHint.setText(length < MIN_PASSPHRASE_LENGTH
         ? `${length} / ${MIN_PASSPHRASE_LENGTH} characters`
@@ -162,7 +183,7 @@ class CreateNoteModal extends Modal {
         tip.setText('Enter a passphrase to see an estimate.');
         return;
       }
-      strengthTimer = setTimeout(() => {
+      strengthTimer = formWindow.setTimeout(() => {
         if (!meter.isConnected) return;
         const result = estimatePassphraseStrength(first.value);
         meter.dataset.strength = String(result.bars);
@@ -229,7 +250,7 @@ class CreateNoteModal extends Modal {
         await this.app.workspace.getLeaf('tab').openFile(file);
         return;
       }
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await new Promise<void>(resolve => window.setTimeout(resolve, 50));
     }
   }
 

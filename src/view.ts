@@ -78,8 +78,8 @@ export class VaultView extends FileView {
   private leafObserver?: MutationObserver;
   private epoch = 0;
   private unlocking = false;
-  private saveTimer?: ReturnType<typeof setTimeout>;
-  private lockTimer?: ReturnType<typeof setTimeout>;
+  private saveTimer?: number;
+  private lockTimer?: number;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -201,8 +201,8 @@ export class VaultView extends FileView {
     }
     this.epoch++;
     this.unlocking = false;
-    clearTimeout(this.saveTimer);
-    clearTimeout(this.lockTimer);
+    window.clearTimeout(this.saveTimer);
+    window.clearTimeout(this.lockTimer);
     let recoveryPath: string | undefined;
     if (session) {
       session.status.setText('Saving and locking…');
@@ -314,7 +314,7 @@ export class VaultView extends FileView {
         this.draft = null;
       } catch (error) {
         opened.key.destroy();
-        this.lock();
+        await this.lock();
         new Notice('Could not open the encrypted note editor.');
         throw error;
       }
@@ -397,8 +397,8 @@ export class VaultView extends FileView {
           this.session.dirty = true;
           this.session.sealedDraft = undefined;
           this.recordActivity();
-          clearTimeout(this.saveTimer);
-          if (!this.session.saveFailed) this.saveTimer = setTimeout(() => void this.save(), SAVE_DELAY_MS);
+          window.clearTimeout(this.saveTimer);
+          if (!this.session.saveFailed) this.saveTimer = window.setTimeout(() => void this.save(), SAVE_DELAY_MS);
         }),
       ],
     });
@@ -432,7 +432,7 @@ export class VaultView extends FileView {
   }
 
   private checkIdle(): void {
-    clearTimeout(this.lockTimer);
+    window.clearTimeout(this.lockTimer);
     const session = this.session;
     if (!session || session.locking) return;
     const remaining = AUTO_LOCK_MS - (Date.now() - session.lastActivity);
@@ -441,7 +441,7 @@ export class VaultView extends FileView {
       return;
     }
     session.progress.value = remaining;
-    this.lockTimer = setTimeout(() => this.checkIdle(), Math.min(remaining, 250));
+    this.lockTimer = window.setTimeout(() => this.checkIdle(), Math.min(remaining, 250));
   }
 
   private async save(): Promise<boolean> {

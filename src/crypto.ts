@@ -26,14 +26,15 @@ const argonPasses = 3;
 const argonLanes = 4;
 let deriving = false;
 
+type NativeArgon2 = (
+  algorithm: 'argon2id',
+  options: { message: Bytes; nonce: Bytes; memory: number; parallelism: number; passes: number; tagLength: number },
+  done: (error: Error | null, key: Bytes) => void,
+) => void;
+
 // Older Obsidian installers embed a Node runtime without native Argon2.
-const { argon2: nativeArgon2 } = nodeCrypto as typeof nodeCrypto & {
-  argon2?: (
-    algorithm: 'argon2id',
-    options: { message: Bytes; nonce: Bytes; memory: number; parallelism: number; passes: number; tagLength: number },
-    done: (error: Error | null, key: Bytes) => void,
-  ) => void;
-};
+const argon2Export: unknown = Reflect.get(nodeCrypto, 'argon2');
+const nativeArgon2 = typeof argon2Export === 'function' ? argon2Export as NativeArgon2 : undefined;
 
 export class VaultCryptoError extends Error {}
 
@@ -76,7 +77,10 @@ export async function derivePassword(password: Bytes, salt: Bytes): Promise<Byte
         argon2('argon2id', {
           message: password, nonce: salt, memory: argonMemory,
           parallelism: argonLanes, passes: argonPasses, tagLength: 32,
-        }, (error, output) => error ? reject(error) : resolve(output));
+        }, (error, output) => {
+          if (error) reject(error);
+          else resolve(output);
+        });
       });
     } catch (error) {
       // Electron can expose the Node API even when its crypto build lacks Argon2.
