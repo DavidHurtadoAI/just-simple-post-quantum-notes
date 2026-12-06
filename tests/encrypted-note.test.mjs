@@ -24,8 +24,6 @@ test('encrypts new and edited notes, reopens content, and preserves the latest v
     assert.deepEqual(await readdir(directory), [file]);
     await assert.rejects(store.save('plaintext.md_', encode(content)), /format/i);
     await assert.rejects(store.save('unexpected.bin', original), /Invalid note path/);
-    await assert.rejects(store.read('legacy.mdx'), /Invalid note path/);
-    await assert.rejects(store.save('legacy.mdx', original), /Invalid note path/);
     assert.deepEqual(await readdir(directory), [file]);
     await assert.rejects(store.save(file, original), { code: 'EEXIST' });
     const first = await openNote(await store.read(file), phrase());

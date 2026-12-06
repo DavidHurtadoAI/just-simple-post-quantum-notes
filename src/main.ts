@@ -1,5 +1,6 @@
 import { FileSystemAdapter, Modal, Notice, Plugin, PluginSettingTab, Setting, setIcon, type App, type WorkspaceLeaf } from 'obsidian';
 import { createNote } from './crypto.ts';
+import { estimatePassphraseStrength } from './passphrase-strength.ts';
 import { FILE_EXTENSION, NoteStore } from './storage.ts';
 import { addPassphraseWarning, createPassphraseControls, VaultView, VIEW_TYPE } from './view.ts';
 
@@ -141,6 +142,36 @@ class CreateNoteModal extends Modal {
       cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
     });
+    const meter = fields.createDiv({ cls: 'jsvault-strength', attr: { 'data-strength': '0' } });
+    const meterHeader = meter.createDiv({ cls: 'jsvault-strength-header' });
+    const grade = meterHeader.createEl('strong', { text: 'Estimated strength', attr: { 'aria-live': 'polite' } });
+    const lengthHint = meterHeader.createSpan({ cls: 'jsvault-strength-length', text: `0 / ${MIN_PASSPHRASE_LENGTH} characters` });
+    const bars = meter.createDiv({ cls: 'jsvault-strength-bars', attr: { 'aria-hidden': 'true' } });
+    for (let index = 0; index < 3; index++) bars.createSpan();
+    const tip = meter.createEl('p', { cls: 'jsvault-hint', text: 'Enter a passphrase to see an estimate.' });
+    let strengthTimer: ReturnType<typeof setTimeout> | undefined;
+    const updateStrength = () => {
+      clearTimeout(strengthTimer);
+      const length = Array.from(first.value).length;
+      lengthHint.setText(length < MIN_PASSPHRASE_LENGTH
+        ? `${length} / ${MIN_PASSPHRASE_LENGTH} characters`
+        : `${length} characters`);
+      if (!length) {
+        meter.dataset.strength = '0';
+        grade.setText('Estimated strength');
+        tip.setText('Enter a passphrase to see an estimate.');
+        return;
+      }
+      strengthTimer = setTimeout(() => {
+        if (!meter.isConnected) return;
+        const result = estimatePassphraseStrength(first.value);
+        meter.dataset.strength = String(result.bars);
+        const heading = `Estimated strength: ${result.label}`;
+        if (grade.textContent !== heading) grade.setText(heading);
+        tip.setText(result.tip);
+      }, 120);
+    };
+    first.addEventListener('input', updateStrength);
     const second = fields.createEl('label', { text: 'Confirm passphrase' }).createEl('input', {
       cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
@@ -167,6 +198,7 @@ class CreateNoteModal extends Modal {
       }
       const password = textEncoder.encode(first.value);
       first.value = second.value = '';
+      updateStrength();
       this.creating = button.disabled = true;
       controls.showWorking('Creating encrypted note…');
       void this.create(`${title}.${FILE_EXTENSION}`, password).catch((error: unknown) => {

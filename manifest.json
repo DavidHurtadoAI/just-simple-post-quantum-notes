@@ -1,7 +1,7 @@
 {
   "id": "just-simple-post-quantum-cipher",
   "name": "Just Simple Post Quantum Notes",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "minAppVersion": "1.8.0",
   "description": "Create and edit encrypted Markdown notes with a passphrase and post-quantum key encapsulation.",
   "author": "David Hurtado",

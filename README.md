@@ -2,28 +2,43 @@
 
 Write a note in Obsidian Desktop and lock it with its own passphrase. The plugin is free, open source, and works offline without an account or subscription.
 
-I built this to make it easier for people who already use Obsidian to keep a few private notes encrypted on disk. Try it with a made-up recovery checklist. Write a few lines, lock the note, and open it again with its own passphrase.
+I built this to make it easier for people who already use Obsidian to keep a few private notes encrypted on disk.
 
-While testing unreleased frontier AI models, researchers at OpenAI and Anthropic found weaknesses in some of the cryptography used on the internet. That work is part of why this project publishes its design and test results for others to review. [Joint statement on recent advances in cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/) · [Security notes and test scope](SECURITY.md).
+You may have heard about recent discoveries in cryptography and the call to move faster toward post-quantum standards. While testing unreleased frontier AI models, researchers at OpenAI and Anthropic found weaknesses in some of the cryptography used on the internet. That work is part of why this project publishes its design and test results for others to review. [Joint statement on recent advances in cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/) · [Security notes and test scope](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/blob/main/SECURITY.md).
 
 **This is an early preview.** Take time to test it thoroughly with fictitious data until you feel comfortable using it. Independent security review is still pending. Feedback on what works, what is confusing, and what needs more testing is welcome.
 
 ## Try an encrypted note
 
-1. Use a dedicated test vault with this as its only community plugin. Close other vaults before unlocking a note.
-2. In the command palette, run "Just Simple Post Quantum Notes: Create encrypted note". Choose a file name you are comfortable leaving visible and set a passphrase of at least 20 characters. The plugin creates an empty `.md_` file.
-3. Open the file, enter its passphrase, and choose "Unlock and edit". Write directly in the encrypted-note editor. It saves encrypted changes after you pause typing. Choose "Save changes" to start a save and keep editing.
-4. Choose "Save & lock" to save pending changes and clear the editor. Switching tabs, leaving Obsidian, or hiding its window immediately hides the note and starts locking it. The "Time to auto-lock and save" bar shows the 30-second inactivity timer, which resets when you type. The command palette also has "Lock encrypted notes" for all open encrypted notes.
+1. In the command palette, run "Just Simple Post Quantum Notes: Create encrypted note". Choose a file name you are comfortable leaving visible and set a passphrase of at least 20 characters. The plugin creates an empty `.md_` file.
+2. Open the file, enter its passphrase, and choose "Unlock and edit". Write directly in the encrypted-note editor. It saves encrypted changes after you pause typing. Choose "Save changes" to start a save and keep editing.
+3. Choose "Save & lock" to save pending changes and clear the editor. Switching tabs, leaving Obsidian, or hiding its window immediately hides the note and starts locking it. The "Time to auto-lock and save" bar shows the 30-second inactivity timer, which resets when you type. The command palette also has "Lock encrypted notes" for all open encrypted notes.
 
-Each note has its own passphrase, which you enter each time you unlock it. Keep a copy of it somewhere safe and separate from the file. Losing the passphrase means losing access to the note.
+When you unlock a note, the editor uses Obsidian's "Default editing mode" under Settings → Editor. If the setting is unavailable, the editor uses "Live Preview". In "Live Preview", headings, bold and italic text, and lists are formatted while you write. Click a task checkbox to update it. Markdown markers appear on the line you are editing. "Source mode" shows the Markdown as written. Both modes save the same encrypted file.
 
 ## Choose a strong passphrase
 
-Use a long, unpredictable passphrase. The 20-character minimum is a basic check. A familiar sentence can still be easy to guess. Choose six or more words independently at random from a large word list. Anyone who gets a copy of the file can try guesses offline. Argon2id makes each guess cost time and memory. [EFF guide to random passphrases](https://ssd.eff.org/module/creating-strong-passwords).
+**Memorize your passphrase and never share it.** Use a different one for each note. Anyone who knows the passphrase and has the encrypted file can open it. If you forget it, you lose access to the note.
+
+Choose six or more words independently at random from a large word list. Then invent a story or mental image that means something to you and helps you remember those words in order. Avoid using details from your life or a favorite quote as the passphrase itself. [EFF guide to choosing and remembering random words](https://www.eff.org/files/2025/08/19/diceware.pdf).
+
+Use a long, unpredictable passphrase. The 20-character minimum is a basic check. Anyone who gets a copy of the file can try guesses offline.
+
+When you create a note, the passphrase meter checks for common words and patterns locally. Its labels, colored bars, and tips show how hard the phrase appears to guess. Personal information and familiar phrases can make a passphrase easier to guess than the meter estimates.
+
+## Why unlocking can take a while
+
+Before opening a note, Argon2id turns your passphrase into a key. Each attempt uses 256 MiB of working memory and makes three passes through that memory. Someone who has a copy of your encrypted file must do that work for each passphrase they try. Trying many guesses in parallel takes more memory. A long, unpredictable passphrase still matters because a good guess can work on the first attempt.
+
+In one local Obsidian test, the JavaScript implementation of Argon2id took about 23 seconds to unlock a note. The time varies by device and by whether Obsidian can use the native implementation. That measurement describes the test device. An attacker using optimized software and hardware may test guesses faster. [Plugin settings for Argon2id](SECURITY.md#cryptographic-construction) · [Argon2 specification](https://www.rfc-editor.org/rfc/rfc9106.html).
 
 ## What the encryption covers
 
-The plugin writes the **note body** to disk as encrypted data. File names, locations, timestamps, and approximate sizes are visible. While the note is unlocked, its text is in editor memory. Other plugins or software with access to the session can read it, and the operating system can copy memory to disk through paging, hibernation, or crash dumps. [Threat model](SECURITY.md#files-memory-and-threat-model) · [Obsidian plugin security](https://obsidian.md/help/plugin-security).
+The plugin writes the **note body** to disk as encrypted data. File names, locations, timestamps, and approximate sizes are visible. While the note is unlocked, its text is in editor memory. Software with access to the session can read it, and the operating system can copy memory to disk through paging, hibernation, or crash dumps. [Threat model](SECURITY.md#files-memory-and-threat-model).
+
+While a note is unlocked on Windows or macOS, the plugin asks Obsidian Desktop to protect the entire window containing the note. Compatible Windows capture tools exclude the window or show it as black. Testing on a Mac is still pending, and macOS apps that use ScreenCaptureKit can still capture the window. An external camera, including a phone, can always photograph the screen. [Electron's capture protection](https://www.electronjs.org/docs/latest/api/browser-window#winsetcontentprotectionenable-macos-windows).
+
+**For important secrets, I recommend a dedicated vault.** Keep this as its only community plugin and close other vaults before unlocking a note. A malicious plugin running in Obsidian can capture the passphrase you type or read the text while the note is unlocked. Using a dedicated vault this way reduces exposure to other plugins. [Obsidian plugin security](https://obsidian.md/help/plugin-security).
 
 ```mermaid
 flowchart TD
@@ -39,9 +54,9 @@ Create the encrypted note before entering private content. Information previousl
 
 ## Backups and recovery
 
-- Back up your encrypted `.md_` files and keep their passphrases separately. If you synchronize your vault, check that your sync tool includes these binary files.
+- Back up your encrypted `.md_` files. If you synchronize your vault, check that your sync tool includes these binary files.
 - If a save to the original file fails, the plugin tries to save to an encrypted recovery copy. The editor shows its file name and continues saving to that copy while the note stays open. Open the copy with the original passphrase.
-- If both writes fail, the unsaved changes stay in memory. When the note locks because you left it or its window became hidden, enter its passphrase again to recover those changes and retry saving. Closing the note or losing the Obsidian process can lose edits that have yet to reach disk. [Forced-close test results](SECURITY.md#local-forced-close-testing).
+- If both writes fail, the unsaved changes stay in memory. The note still locks after 30 seconds of inactivity, when you leave it, or when its window becomes hidden. Enter its passphrase again to recover those changes and retry saving. Closing the note or losing the Obsidian process can lose edits that have yet to reach disk. [Forced-close test results](SECURITY.md#local-forced-close-testing).
 
 ## Copy and paste
 
@@ -57,11 +72,9 @@ AES-256-GCM encrypts and authenticates the note. The file format also uses ML-KE
 
 ## Install from GitHub
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.3.1 GitHub preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.3.1).
-2. In a dedicated test vault, place the three files in `.obsidian/plugins/just-simple-post-quantum-cipher/`. The `.obsidian` folder may be hidden in your file manager.
+1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.4.0 GitHub preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.4.0).
+2. In your vault, place the three files in `.obsidian/plugins/just-simple-post-quantum-cipher/`. The `.obsidian` folder may be hidden in your file manager.
 3. In Obsidian Desktop, enable community plugins for that vault and turn on "Just Simple Post Quantum Notes".
-
-The 0.3.1 preview opens `.md_` notes. The [0.2.0 preview](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.2.0) is available for existing `.mdx` notes.
 
 ## Build and try it locally
 

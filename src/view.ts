@@ -1,11 +1,13 @@
-import { FileView, Notice, setIcon, type TFile, type WorkspaceLeaf } from 'obsidian';
+import { FileView, Notice, setIcon, type TFile, type Vault, type WorkspaceLeaf } from 'obsidian';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { MAX_NOTE_BYTES, openNote, VaultCryptoError } from './crypto.ts';
+import { markdownPreview } from './markdown-preview.ts';
 import { FILE_EXTENSION, NoteStore } from './storage.ts';
+import { protectNoteWindow } from './window-protection.ts';
 
 export const VIEW_TYPE = 'just-simple-post-quantum-cipher-note';
 const AUTO_LOCK_MS = 30_000;
@@ -57,6 +59,7 @@ interface Session {
   lastActivity: number;
   progress: HTMLProgressElement;
   status: HTMLParagraphElement;
+  releaseCaptureProtection?: () => void;
 }
 
 interface Draft {
@@ -99,6 +102,11 @@ export class VaultView extends FileView {
     this.watchWindow();
     this.watchLeaf();
     this.register(() => this.leafObserver?.disconnect());
+    this.register(this.contentEl.onWindowMigrated(() => {
+      this.lockForPrivacy();
+      this.watchWindow();
+      this.watchLeaf();
+    }));
     this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
       if (this.app.workspace.getActiveViewOfType(VaultView) === this) {
         this.watchWindow();
@@ -160,6 +168,15 @@ export class VaultView extends FileView {
     await this.lock('closing');
   }
 
+  async onRename(file: TFile): Promise<void> {
+    if (file === this.note) {
+      if (this.session) this.session.path = file.path;
+      if (this.draft) this.draft.path = file.path;
+      this.contentEl.querySelector('.jsvault-unlock-header .jsvault-hint')?.setText(file.name);
+    }
+    await super.onRename(file);
+  }
+
   async onClose(): Promise<void> {
     this.note = null;
     await this.lock('closing');
@@ -194,6 +211,7 @@ export class VaultView extends FileView {
       if (!saved) {
         if (session.locking === 'normal') {
           session.locking = null;
+          this.checkIdle();
           return;
         }
         if (session.locking === 'privacy') {
@@ -209,6 +227,7 @@ export class VaultView extends FileView {
       session.editor.destroy();
       session.key.destroy();
       this.session = null;
+      session.releaseCaptureProtection?.();
     }
     this.showLocked(recoveryPath);
   }
@@ -290,7 +309,7 @@ export class VaultView extends FileView {
       }
       try {
         this.showEditor(draft?.text ?? opened.text, {
-          path, previous: draft?.previous ?? bytes, key: opened.key, recoveryPath: draft?.recoveryPath,
+          path: note.path, previous: draft?.previous ?? bytes, key: opened.key, recoveryPath: draft?.recoveryPath,
         }, Boolean(draft));
         this.draft = null;
       } catch (error) {
@@ -301,6 +320,15 @@ export class VaultView extends FileView {
       }
     } finally {
       password.fill(0);
+    }
+  }
+
+  private usesLivePreview(): boolean {
+    const vault = this.app.vault as Vault & { getConfig?: (key: 'livePreview') => unknown };
+    try {
+      return vault.getConfig?.('livePreview') !== false;
+    } catch {
+      return true;
     }
   }
 
@@ -330,56 +358,62 @@ export class VaultView extends FileView {
       attr: { title: 'Locks after 30 seconds of inactivity' },
     });
     progress.max = AUTO_LOCK_MS;
-    const editor = new EditorView({
-      parent: editorHost,
-      state: EditorState.create({
-        doc: text,
-        extensions: [
-          markdown({ addKeymap: false, completeHTMLTags: false }),
-          syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-          EditorView.lineWrapping,
-          EditorView.contentAttributes.of({
-            'aria-label': 'Private note', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off',
-          }),
-          EditorView.domEventHandlers({
-            copy: event => !this.clipboardAllowed() && this.preventExport(event),
-            cut: event => !this.clipboardAllowed() && this.preventExport(event),
-            dragstart: event => this.preventExport(event),
-            keydown: activity,
-            pointerdown: activity,
-            compositionupdate: activity,
-          }),
-          history(),
-          keymap.of([{
-            key: 'Mod-s', run: () => {
-              if (!this.session?.locking) void this.save();
-              return true;
-            },
-          }, ...defaultKeymap, ...historyKeymap]),
-          EditorState.changeFilter.of(transaction => {
-            if (!transaction.docChanged) return true;
-            if (this.session?.locking) return false;
-            if (transaction.newDoc.length <= MAX_NOTE_BYTES / 3) return true;
-            if (transaction.newDoc.length > MAX_NOTE_BYTES) return false;
-            const next = encoder.encode(transaction.newDoc.toString());
-            const fits = next.length <= MAX_NOTE_BYTES;
-            next.fill(0);
-            return fits;
-          }),
-          EditorView.updateListener.of(update => {
-            if (!update.docChanged || !this.session) return;
-            this.session.dirty = true;
-            this.session.sealedDraft = undefined;
-            this.recordActivity();
-            clearTimeout(this.saveTimer);
-            if (!this.session.saveFailed) this.saveTimer = setTimeout(() => void this.save(), SAVE_DELAY_MS);
-          }),
-        ],
-      }),
+    const state = EditorState.create({
+      doc: text,
+      extensions: [
+        markdown({ base: markdownLanguage, addKeymap: false, completeHTMLTags: false }),
+        this.usesLivePreview() ? markdownPreview : syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({
+          'aria-label': 'Private note', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off',
+        }),
+        EditorView.domEventHandlers({
+          copy: event => !this.clipboardAllowed() && this.preventExport(event),
+          cut: event => !this.clipboardAllowed() && this.preventExport(event),
+          dragstart: event => this.preventExport(event),
+          keydown: activity,
+          pointerdown: activity,
+          compositionupdate: activity,
+        }),
+        history(),
+        keymap.of([{
+          key: 'Mod-s', run: () => {
+            if (!this.session?.locking) void this.save();
+            return true;
+          },
+        }, ...defaultKeymap, ...historyKeymap]),
+        EditorState.changeFilter.of(transaction => {
+          if (!transaction.docChanged) return true;
+          if (this.session?.locking) return false;
+          if (transaction.newDoc.length <= MAX_NOTE_BYTES / 3) return true;
+          if (transaction.newDoc.length > MAX_NOTE_BYTES) return false;
+          const next = encoder.encode(transaction.newDoc.toString());
+          const fits = next.length <= MAX_NOTE_BYTES;
+          next.fill(0);
+          return fits;
+        }),
+        EditorView.updateListener.of(update => {
+          if (!update.docChanged || !this.session) return;
+          this.session.dirty = true;
+          this.session.sealedDraft = undefined;
+          this.recordActivity();
+          clearTimeout(this.saveTimer);
+          if (!this.session.saveFailed) this.saveTimer = setTimeout(() => void this.save(), SAVE_DELAY_MS);
+        }),
+      ],
     });
+    const releaseCaptureProtection = protectNoteWindow(this.contentEl.ownerDocument.defaultView);
+    let editor: EditorView;
+    try {
+      editor = new EditorView({ parent: editorHost, state });
+    } catch (error) {
+      editorHost.empty();
+      releaseCaptureProtection?.();
+      throw error;
+    }
     this.session = {
       ...data, editor, pending: null, dirty: restoredDraft, locking: null, saveFailed: restoredDraft,
-      lastActivity: Date.now(), progress, status,
+      lastActivity: Date.now(), progress, status, releaseCaptureProtection,
     };
     if (restoredDraft) this.showSaveFailure(this.session);
     editor.focus();
@@ -400,10 +434,10 @@ export class VaultView extends FileView {
   private checkIdle(): void {
     clearTimeout(this.lockTimer);
     const session = this.session;
-    if (!session || session.locking || session.saveFailed) return;
+    if (!session || session.locking) return;
     const remaining = AUTO_LOCK_MS - (Date.now() - session.lastActivity);
     if (remaining <= 0) {
-      void this.lock();
+      void this.lock('privacy');
       return;
     }
     session.progress.value = remaining;
@@ -454,8 +488,7 @@ export class VaultView extends FileView {
   }
 
   private showSaveFailure(session: Session): void {
-    session.progress.value = 0;
     session.status.addClass('jsvault-warning');
-    session.status.setText('Changes are unsaved and auto-lock is paused. Keep this note open and retry with Save changes or Save & lock.');
+    session.status.setText('Changes are unsaved. Retry with Save changes or Save & lock before closing the note. It still locks after 30 seconds of inactivity.');
   }
 }

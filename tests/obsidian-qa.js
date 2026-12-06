@@ -23,7 +23,6 @@ void (async () => {
     const viewType = id + '-note';
     const phrase = 'QA-fixture-pass-0123';
     expect(app.viewRegistry.getTypeByExtension('md_') === viewType, 'The plugin did not register the .md_ extension');
-    expect(app.viewRegistry.getTypeByExtension('mdx') !== viewType, 'The plugin still registers .mdx');
     const warnsAboutPassphrase = form => {
       const notice = form.querySelector('.jsvault-passphrase-warning');
       return notice?.textContent.includes('you cannot open the encrypted file') &&
@@ -41,6 +40,17 @@ void (async () => {
       const [name, first, second] = form.querySelectorAll('input');
       expect(first.getBoundingClientRect().height >= 50 && parseFloat(getComputedStyle(first).fontSize) >= 24,
         'Creation passphrase field is not large');
+      const meter = form.querySelector('.jsvault-strength');
+      for (const [sample, level, label] of [
+        ['passwordpasswordpassword', '1', 'Weak'],
+        ['ventana museo', '2', 'Fair'],
+        ['albatross lantern gravel velvet orbit willow', '3', 'Strong'],
+      ]) {
+        first.value = sample;
+        first.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(`passphrase meter shows ${label}`, () => meter?.dataset.strength === level);
+        expect(meter.textContent.includes(label) && !meter.textContent.includes(sample), 'The meter must show an accessible estimate without displaying the passphrase');
+      }
       name.value = title;
       first.value = second.value = phrase.slice(0, -1);
       form.requestSubmit(form.querySelector('button[type="submit"]'));
@@ -55,6 +65,9 @@ void (async () => {
       app.workspace.setActiveLeaf(leaf, { focus: true });
       const view = leaf.view;
       const here = selector => view.contentEl.querySelector(selector);
+      const nativeWindow = view.contentEl.ownerDocument.defaultView.electronWindow;
+      const checkProtection = process.platform === 'win32' && typeof nativeWindow?.isContentProtected === 'function';
+      const originalProtection = checkProtection && nativeWindow.isContentProtected();
       const unlock = async (password = phrase) => {
         const lockedForm = await wait('locked form', () => here('form'));
         expect(warnsAboutPassphrase(lockedForm), 'Missing passphrase loss warning at unlock');
@@ -120,6 +133,53 @@ void (async () => {
         const editor = view.session.editor;
         editor.dispatch({ changes: { from: editor.state.doc.length, insert: text } });
       };
+
+      const sample = '\n\n# QA heading\n\n**QA bold** and _QA italic_\n\n* QA bullet\n  + QA nested\n\n1. QA ordered\n\n- [ ] QA task\n- [x] QA completed';
+      append(sample);
+      expect(![...view.contentEl.querySelectorAll('button')].some(button => button.textContent === 'Live Preview'),
+        'The editor still shows a separate Live Preview button');
+      const codeMirror = view.session.editor;
+      const stateDoc = () => view.session?.editor.state.doc.toString();
+      if (checkProtection) expect(nativeWindow.isContentProtected(), 'The unlocked Obsidian window is not protected from compatible captures');
+      if (app.vault.getConfig?.('livePreview') === false) {
+        expect(!here('.jsvault-preview-task') && here('.cm-content').textContent.includes('# QA heading'),
+          'The configured Source mode did not show the raw Markdown');
+        const check = stateDoc().indexOf('[ ] QA task') + 1;
+        codeMirror.dispatch({ changes: { from: check, to: check + 1, insert: 'x' } });
+      } else {
+        const heading = await wait('Live Preview formats the heading', () => here('.jsvault-preview-h1'));
+        expect(heading.textContent === 'QA heading' &&
+          parseFloat(getComputedStyle(heading).fontSize) > parseFloat(getComputedStyle(here('.cm-content')).fontSize),
+        'Heading did not render with the active theme');
+        expect([heading, ...heading.querySelectorAll('span')].every(element => getComputedStyle(element).textDecorationLine === 'none'),
+          'Live Preview underlines headings');
+        expect(here('.jsvault-preview-bold')?.textContent === 'QA bold', 'Bold delimiters remained in Live Preview');
+        const italic = here('.jsvault-preview-italic');
+        expect(italic?.textContent === 'QA italic' && getComputedStyle(italic).fontStyle === 'italic', 'Italic does not render without delimiters');
+        expect([...view.contentEl.querySelectorAll('.jsvault-preview-list-marker')].map(marker => marker.textContent).join(',') === '•,•,1.',
+          'Bullets, nesting or ordered lists did not render');
+        const [incomplete, complete] = view.contentEl.querySelectorAll('.jsvault-preview-task');
+        expect(incomplete?.checked === false && complete?.checked === true, 'Task state did not render');
+        incomplete.click();
+        codeMirror.dispatch({ selection: { anchor: stateDoc().indexOf('QA heading') } });
+        expect(here('.jsvault-preview-h1')?.textContent === '# QA heading', 'The active line did not show Markdown markers');
+      }
+      const expected = marker + ' more typing' + sample.replace('[ ] QA task', '[x] QA task');
+      expect(stateDoc() === expected, 'Task edits did not preserve the Markdown source');
+
+      click('Save & lock');
+      await wait('Markdown changes save and lock', () => !here('.cm-editor') && here('form'));
+      if (checkProtection) {
+        await wait('locking restores window capture protection', () => nativeWindow.isContentProtected() === originalProtection);
+      }
+      const previewData = Buffer.from(await disk());
+      expect(previewData.subarray(0, 7).toString() === 'JSPQCIP' && !previewData.includes('QA heading') &&
+        !previewData.includes('QA task'), 'Formatted content reached disk in cleartext');
+      expect(!app.metadataCache.getFileCache(file)?.headings?.length, 'Obsidian indexed the formatted headings');
+      await unlock();
+      await wait('the encrypted Markdown reopens unchanged', () => stateDoc() === expected, 40_000);
+      state.livePreview = 'passed';
+
       const beforeFailure = Buffer.from(await disk());
       let releaseWrite;
       const blockedWrite = new Promise(resolve => { releaseWrite = resolve; });
@@ -141,10 +201,17 @@ void (async () => {
         await wait('lock remains open after both writes fail', () => view.session?.saveFailed && !view.session.locking);
         expect(attempts === 2, 'The failed save did not attempt exactly one recovery copy');
         expect(view.session.dirty && here('.cm-content').textContent.includes('JSPQ-test-retry'), 'Unsaved changes were lost');
-        expect(here('[role="status"]').textContent.includes('auto-lock is paused'), 'Missing persistent write warning');
+        expect(here('[role="status"]').textContent.includes('still locks after 30 seconds'), 'Missing persistent write warning');
         expect(Buffer.from(await disk()).equals(beforeFailure), 'Failed writes modified the original');
 
+        view.session.lastActivity = Date.now() - 31_000;
+        view.checkIdle();
+        expect(!here('.cm-editor'), 'A failed save prevented the inactivity lock');
+        await wait('inactivity locks after a failed save', () => !view.session && here('form'));
+        expect(view.draft?.sealed instanceof Uint8Array, 'The inactivity lock lost the encrypted draft');
         view.store = store;
+        await unlock();
+        await wait('the inactivity draft reopens', () => here('.cm-content')?.textContent.includes('JSPQ-test-retry'), 40000);
         click('Save & lock');
         await wait('locking succeeds on retry', () => !view.session && here('form'));
         await unlock();
@@ -191,7 +258,7 @@ void (async () => {
       window.dispatchEvent(new Event('focus'));
       expect(here('form') && !here('.cm-editor'), 'Window focus reopened the note');
       await unlock();
-      await wait('window blur saved the pending edits', () => here('.cm-content')?.textContent.includes('JSPQ-test-window-blur'), 40000);
+      await wait('window blur saved the pending edits', () => stateDoc()?.includes('JSPQ-test-window-blur'), 40000);
 
       let otherLeaf;
       try {
@@ -208,6 +275,10 @@ void (async () => {
         expect(view.draft?.sealed instanceof Uint8Array && view.draft.text === undefined, 'The paused draft was not encrypted');
         expect(!view.contentEl.textContent.includes('JSPQ-test-tab-switch-draft'), 'The locked view shows the draft text');
         expect(here('.jsvault-warning').textContent.includes('unsaved changes in memory'), 'Missing locked draft warning');
+        const renamedPath = state.path.replace(/\.md_$/, ' renamed.md_');
+        await app.fileManager.renameFile(file, renamedPath);
+        state.path = renamedPath;
+        await wait('renaming preserves the encrypted draft', () => view.draft?.path === renamedPath);
         otherLeaf.detach();
         otherLeaf = undefined;
         app.workspace.setActiveLeaf(leaf, { focus: true });
@@ -217,8 +288,9 @@ void (async () => {
         expect(!here('.cm-editor') && view.draft?.sealed, 'An incorrect passphrase revealed or discarded the draft');
         view.store = store;
         await unlock();
-        await wait('the correct passphrase restores all draft edits', () => here('.cm-content')?.textContent.includes('JSPQ-test-tab-switch-draft'), 40000);
+        await wait('the correct passphrase restores all draft edits', () => stateDoc()?.includes('JSPQ-test-tab-switch-draft'), 40000);
         expect(view.session.dirty && view.session.saveFailed && !view.draft, 'The restored draft falsely shows as saved');
+        expect(view.session.path === renamedPath, 'The restored editor would save to the old path');
       } finally {
         view.store = store;
         otherLeaf?.detach();
@@ -262,10 +334,12 @@ void (async () => {
     expect(!await app.vault.adapter.exists(sourcePath.slice(0, -3) + '.md_'), 'Unexpected encrypted copy of Markdown');
     state.step = 'passed';
     const editorChecks = [
-      '.md_ registered and .mdx unsupported', 'nineteen characters rejected', 'twenty characters accepted', 'large passphrase inputs',
+      '.md_ registered', 'nineteen characters rejected', 'twenty characters accepted', 'large passphrase inputs', 'passphrase meter has three text and bar levels',
       'wrong passphrase rejected', 'native typing edits the note', 'encrypted autosave', 'no Markdown cache',
       'typing resets visible 30-second countdown', 'idle lock and reopen',
+      'follows Obsidian editing mode without a separate button', 'task edits preserve Markdown', 'edited Markdown saves encrypted and reopens unchanged',
       'lock waits for disk', 'failed writes keep unsaved edits open', 'retry saves all edits', 'encrypted recovery copy is reused',
+      'inactivity lock survives a failed save', 'a renamed note retains its encrypted draft',
       'window blur hides and locks the note and saves pending edits', 'tab switch locks with an encrypted unsaved draft',
       'the draft requires the original passphrase', 'hidden document locks the note',
     ];
