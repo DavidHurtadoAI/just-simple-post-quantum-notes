@@ -11,6 +11,7 @@ const result = await build({
   target: 'es2022',
   bundle: true,
   metafile: true,
+  write: false,
   legalComments: 'eof',
   external: [
     'obsidian', 'node:*', '@codemirror/state', '@codemirror/view', '@codemirror/language',
@@ -42,5 +43,14 @@ const notices = await Promise.all([...packages].sort().map(async name => {
   const texts = await Promise.all([licensePath, ...noticePaths].map(path => readFile(path, 'utf8')));
   return `## ${name} ${version}\n\n${texts.map(text => text.trim()).join('\n\n')}`;
 }));
-await writeFile('dist/THIRD-PARTY-NOTICES.md', '# Bundled third-party licenses\n\n' + notices.join('\n\n') + '\n');
+const thirdPartyNotices = '# Bundled third-party licenses\n\n' + notices.join('\n\n') + '\n';
+const projectLicense = await readFile('LICENSE', 'utf8');
+const bundledLicense = `Just Simple Post Quantum Notes\n\n${projectLicense.trim()}\n\n${thirdPartyNotices.trim()}`
+  .split(/\r\n|[\r\n\u2028\u2029]/)
+  .map(line => line ? `// ${line}` : '//')
+  .join('\n');
+
+// Keep the notices in the copy of main.js that Obsidian installs.
+await writeFile('dist/main.js', `${result.outputFiles[0].text}\n${bundledLicense}\n`);
+await writeFile('dist/THIRD-PARTY-NOTICES.md', thirdPartyNotices);
 await Promise.all(['manifest.json', 'styles.css', 'LICENSE'].map(file => copyFile(file, join('dist', file))));
