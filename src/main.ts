@@ -6,7 +6,7 @@ import { addPassphraseWarning, createPassphraseControls, VaultView, VIEW_TYPE } 
 
 const textEncoder = new TextEncoder();
 const MIN_PASSPHRASE_LENGTH = 20;
-const useAlone = 'Use a dedicated vault with Just Simple Post Quantum Notes as its only community plugin. Close other vaults before unlocking a note.';
+const useAlone = 'For the most private setup, consider keeping especially sensitive notes in a separate vault with just this community plugin. You can also close other vaults before unlocking those notes.';
 const locking = 'Notes lock when you leave the tab, when the window loses focus or is hidden, or after 30 seconds of inactivity. Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.';
 const clipboard = {
   name: 'Allow copying and cutting while the file is unlocked and you are editing',
