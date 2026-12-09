@@ -159,6 +159,10 @@
   display: none;
 }
 
+.jsvault-unlock .jsvault-actions button[hidden] {
+  display: none;
+}
+
 .jsvault-status.is-working {
   align-items: center;
   display: flex;
@@ -318,6 +322,10 @@
   font-size: var(--font-ui-small);
   gap: var(--size-4-1);
   margin-top: var(--size-4-3);
+}
+
+.jsvault-idle-footer[hidden] {
+  display: none;
 }
 
 .jsvault-idle-progress {

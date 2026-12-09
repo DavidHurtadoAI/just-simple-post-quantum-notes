@@ -98,7 +98,7 @@ void (async () => {
         const data = await disk();
         return data.byteLength > 1744 && data;
       });
-      expect(Buffer.from(content).subarray(0, 7).toString() === 'JSPQCIP', 'File magic missing');
+      expect(Buffer.from(content).subarray(0, 8).toString() === 'JSPQCIP\x02', 'New note is missing the v2 header');
       expect(!Buffer.from(content).includes(marker), 'Plaintext persisted');
       const cache = app.metadataCache.getFileCache(file);
       expect(!cache?.headings?.length && !JSON.stringify(cache ?? {}).includes(marker), 'Cleartext indexed by Obsidian');
@@ -201,7 +201,7 @@ void (async () => {
         await wait('lock remains open after both writes fail', () => view.session?.saveFailed && !view.session.locking);
         expect(attempts === 2, 'The failed save did not attempt exactly one recovery copy');
         expect(view.session.dirty && here('.cm-content').textContent.includes('JSPQ-test-retry'), 'Unsaved changes were lost');
-        expect(here('[role="status"]').textContent.includes('still locks after 30 seconds'), 'Missing persistent write warning');
+        expect(here('[role="status"]').textContent.includes('Changes are unsaved.'), 'Missing persistent write warning');
         expect(Buffer.from(await disk()).equals(beforeFailure), 'Failed writes modified the original');
 
         view.session.lastActivity = Date.now() - 31_000;

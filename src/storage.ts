@@ -6,6 +6,11 @@ import { checkEnvelope, MAX_FILE_BYTES, type SealedNote } from './crypto.ts';
 export const FILE_EXTENSION = 'md_';
 type Bytes = Uint8Array<ArrayBuffer>;
 
+interface Migration {
+  backup: string;
+  isCurrent: () => boolean;
+}
+
 export class NoteStore {
   private readonly writes = new Map<string, Promise<void>>();
 
@@ -52,11 +57,28 @@ export class NoteStore {
   }
 
   async save(path: string, ciphertext: SealedNote, previous?: Bytes): Promise<void> {
-    checkEnvelope(ciphertext);
+    if (checkEnvelope(ciphertext) !== 2 || (previous && checkEnvelope(previous) !== 2)) {
+      throw new Error('Legacy notes must be migrated before saving changes.');
+    }
     const target = await this.target(path);
+    await this.queueWrite(target, () => this.writeTarget(target, ciphertext, previous));
+  }
+
+  async migrate(path: string, previous: Bytes, ciphertext: SealedNote, isCurrent: () => boolean): Promise<string> {
+    if (checkEnvelope(previous) !== 1 || checkEnvelope(ciphertext) !== 2) {
+      throw new Error('Migration requires a legacy note and a current-format replacement.');
+    }
+    const target = await this.target(path);
+    const backupName = `V1-backup-${randomUUID()}.${FILE_EXTENSION}`;
+    const backup = join(dirname(target), backupName);
+    await this.queueWrite(target, () => this.writeTarget(target, ciphertext, previous, { backup, isCurrent }));
+    return join(dirname(path), backupName).split(sep).join('/');
+  }
+
+  private async queueWrite(target: string, write: () => Promise<void>): Promise<void> {
     const operation = (this.writes.get(target) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => this.writeTarget(target, ciphertext, previous));
+      .then(write);
     this.writes.set(target, operation);
     try {
       await operation;
@@ -65,7 +87,12 @@ export class NoteStore {
     }
   }
 
-  private async writeTarget(target: string, ciphertext: SealedNote, previous?: Bytes): Promise<void> {
+  private async checkUnchanged(target: string, previous: Bytes): Promise<void> {
+    const current = await this.readTarget(target);
+    if (!Buffer.from(previous).equals(current)) throw new Error('The note changed outside the editor.');
+  }
+
+  private async writeTarget(target: string, ciphertext: Bytes, previous?: Bytes, migration?: Migration): Promise<void> {
     const temporary = join(dirname(target), `.${FILE_EXTENSION}-${randomUUID()}.tmp`);
     const file = await open(temporary, 'wx', 0o600);
     try {
@@ -76,8 +103,17 @@ export class NoteStore {
         await file.close();
       }
       if (previous) {
-        const current = await this.readTarget(target);
-        if (!Buffer.from(previous).equals(current)) throw new Error('The note changed outside the editor.');
+        if (migration) {
+          await this.checkUnchanged(target, previous);
+          if (!Buffer.from(ciphertext).equals(await this.readTarget(temporary))) {
+            throw new Error('Could not verify the staged encrypted note.');
+          }
+          if (!migration.isCurrent()) throw new Error('Migration canceled.');
+          await this.writeTarget(migration.backup, previous);
+          await this.checkUnchanged(migration.backup, previous);
+        }
+        await this.checkUnchanged(target, previous);
+        if (migration && !migration.isCurrent()) throw new Error('Migration canceled.');
         await rename(temporary, target);
       } else {
         // Publish the completed file without overwriting a concurrent creation.

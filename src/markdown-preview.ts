@@ -26,6 +26,7 @@ class TaskWidget extends WidgetType {
       cls: 'jsvault-preview-task', attr: { type: 'checkbox', 'aria-label': 'Task completed' },
     });
     input.checked = this.checked;
+    input.disabled = view.state.readOnly;
     input.addEventListener('mousedown', event => event.preventDefault());
     input.addEventListener('change', () => {
       view.dispatch({ changes: { from: this.from + 1, to: this.from + 2, insert: input.checked ? 'x' : ' ' } });

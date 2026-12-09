@@ -18,9 +18,18 @@ You may have heard about recent discoveries in cryptography and the call to move
 
 1. In the command palette, run "Just Simple Post Quantum Notes: Create encrypted note". Choose a file name you are comfortable leaving visible and set a passphrase of at least 20 characters. The plugin creates an empty `.md_` file.
 2. Open the file, enter its passphrase, and choose "Unlock and edit". Write directly in the encrypted-note editor. It saves encrypted changes after you pause typing. Choose "Save changes" to start a save and keep editing.
-3. Choose "Save & lock" to save pending changes and clear the editor. Switching tabs, leaving Obsidian, or hiding its window immediately hides the note and starts locking it. The "Time to auto-lock and save" bar shows the 30-second inactivity timer, which resets when you type. The command palette also has "Lock encrypted notes" for all open encrypted notes.
+3. Choose "Save & lock" to save pending changes and clear the editor. The command palette also has "Lock encrypted notes" for all open encrypted notes.
 
 When you unlock a note, the editor uses Obsidian's "Default editing mode" under Settings → Editor. If the setting is unavailable, the editor uses "Live Preview". In "Live Preview", headings, bold and italic text, and lists are formatted while you write. Click a task checkbox to update it. Markdown markers appear on the line you are editing. "Source mode" shows the Markdown as written. Both modes save the same encrypted file.
+
+## Choose when notes lock
+
+Open Obsidian's settings, select "Just Simple Post Quantum Notes", and find "Locking". The two automatic lock settings work independently.
+
+- "Lock after inactivity (seconds)" defaults to 30. Enter 60 for a one-minute timeout that works even while the note stays in focus. Editor activity resets the countdown. Enter 0 to turn off the timer and hide its bar.
+- "Lock when the note loses focus" is on by default. It locks when you switch notes or tabs, leave the Obsidian window, or hide it.
+
+For manual locking while a note is open, set the timer to 0 and turn off focus-based locking. Use "Save & lock" in the editor, "Lock" in a read-only legacy note, or "Lock encrypted notes" in the command palette. Closing a note always locks it.
 
 ## Choose a strong passphrase
 
@@ -64,7 +73,7 @@ Create the encrypted note before entering private content. Information previousl
 
 - Back up your encrypted `.md_` files. If you synchronize your vault, check that your sync tool includes these binary files.
 - If a save to the original file fails, the plugin tries to save to an encrypted recovery copy. The editor shows its file name and continues saving to that copy while the note stays open. Open the copy with the original passphrase.
-- If both writes fail, the unsaved changes stay in memory. The note still locks after 30 seconds of inactivity, when you leave it, or when its window becomes hidden. Enter its passphrase again to recover those changes and retry saving. Closing the note or losing the Obsidian process can lose edits that have yet to reach disk. [Forced-close test results](SECURITY.md#local-forced-close-testing).
+- If both writes fail, the unsaved changes stay in memory. Any enabled automatic locking still applies. If the note locks, enter its passphrase again to recover those changes and retry saving. Closing the note or losing the Obsidian process can lose edits that have yet to reach disk. [Forced-close test results](SECURITY.md#local-forced-close-testing).
 
 ## Copy and paste
 
@@ -74,13 +83,28 @@ To allow them, open Obsidian's settings, select "Just Simple Post Quantum Notes"
 
 ![The Allow copying and cutting setting in Obsidian, shown turned off with the clipboard security warning](docs/clipboard-setting.png)
 
-## Post-quantum cryptography
+## Encrypted note formats
 
-AES-256-GCM encrypts and authenticates the note. The file format also uses ML-KEM-1024, a NIST-standardized key encapsulation mechanism designed to resist attacks from future quantum computers. The passphrase protects all the key material needed to open the file. [NIST standard for ML-KEM](https://csrc.nist.gov/pubs/fips/203/final) · [How the file format works](SECURITY.md#cryptographic-construction).
+Both formats use the `.md_` extension and a separate passphrase for each note. The plugin reads the format version from the file.
+
+| Format | How it works | How to open it |
+|---|---|---|
+| Current (v2) | Argon2id derives a key from the passphrase and AES-256-GCM encrypts and authenticates the note body. All notes created with 0.5.0 use v2. | Version 0.5.0 or later can open and edit it. |
+| Legacy (v1) | The format used by 0.4.4 combines Argon2id and AES-256-GCM with ML-KEM-1024 and HKDF. | Version 0.5.0 can open it read-only or migrate it. Version 0.4.4 can still open the original v1 file or its v1 backup. |
+
+AES-256 already offers a substantial margin against known quantum attacks. A local note is unlocked with a single passphrase, so adding a public-key encapsulation mechanism does not make offline passphrase guesses more expensive. Argon2id and the choice of passphrase determine the cost of those guesses. The plugin keeps ML-KEM in its legacy reader for existing v1 files. [NIST guidance on AES](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs) · [File format and threat model](SECURITY.md#cryptographic-construction).
+
+### Migrate a note from 0.4.4
+
+1. If you sync encrypted notes across devices, update the plugin to 0.5.0 or later on each device before migrating. Version 0.4.4 opens v1 files only.
+2. Open the v1 note and enter its original passphrase. Choose "Unlock read-only" to read it in its existing format, or "Unlock and migrate" to convert it and start editing. Migration derives a key for each format, so it can take longer than a regular unlock.
+3. Keep the note in focus until migration finishes. The plugin verifies the new encrypted data, keeps an exact encrypted copy of the v1 file beside the original, and replaces the original at the same path. A notice shows the path of the `V1-backup-….md_` file.
+
+The migrated note and its backup both open with the original passphrase. Use the original path for future edits. The backup contains the note as it was at the time of migration. If migration reports an error, reopen the note to check its format before trying again.
 
 ## Install from GitHub
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from [the 0.4.4 release on GitHub](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/tag/0.4.4).
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest GitHub release](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/releases/latest). The v2 format and the locking options described above require 0.5.0 or later.
 2. In your vault, place the three files in `.obsidian/plugins/just-simple-post-quantum-cipher/`. The `.obsidian` folder may be hidden in your file manager.
 3. In Obsidian Desktop, enable community plugins for that vault and turn on "Just Simple Post Quantum Notes".
 
@@ -98,3 +122,5 @@ Follow the same installation steps with the `main.js`, `manifest.json`, and `sty
 ## Security review and reports
 
 [Format specification, threat model, and review scope](SECURITY.md) · [Report a vulnerability privately](https://github.com/DavidHurtadoAI/just-simple-post-quantum-notes/security/advisories/new).
+
+Thanks to [u/Ajreil](https://www.reddit.com/user/Ajreil/) for suggesting configurable locking and [u/latkde](https://www.reddit.com/user/latkde/) for questioning the use of ML-KEM for local notes.

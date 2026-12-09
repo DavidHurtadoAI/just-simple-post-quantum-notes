@@ -2,18 +2,31 @@ import { FileSystemAdapter, Modal, Notice, Plugin, PluginSettingTab, Setting, se
 import { createNote } from './crypto.ts';
 import { estimatePassphraseStrength } from './passphrase-strength.ts';
 import { FILE_EXTENSION, NoteStore } from './storage.ts';
-import { addPassphraseWarning, createPassphraseControls, VaultView, VIEW_TYPE } from './view.ts';
+import { addPassphraseWarning, createPassphraseControls, VaultView, VIEW_TYPE, type LockSettings } from './view.ts';
 
 const textEncoder = new TextEncoder();
 const MIN_PASSPHRASE_LENGTH = 20;
+const DEFAULT_INACTIVITY_SECONDS = 30;
 const useAlone = 'For the most private setup, consider keeping especially sensitive notes in a separate vault with just this community plugin. You can also close other vaults before unlocking those notes.';
-const locking = 'Notes lock when you leave the tab, when the window loses focus or is hidden, or after 30 seconds of inactivity. Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.';
+const passphrases = 'Use a random passphrase for each file and keep a copy separately. If you lose it, you lose access to that note.';
+const inactivityLock = {
+  name: 'Lock after inactivity (seconds)',
+  desc: `Enter 0 to turn off the timer. The default is ${DEFAULT_INACTIVITY_SECONDS} seconds.`,
+};
+const focusLock = {
+  name: 'Lock when the note loses focus',
+  desc: 'Lock when you switch notes or tabs, leave the Obsidian window, or hide it. With this and the timer off, use "Save & lock" or the "Lock encrypted notes" command. Closing a note always locks it.',
+};
 const clipboard = {
   name: 'Allow copying and cutting while the file is unlocked and you are editing',
   desc: 'This is less secure. Text can remain in the clipboard or its history after the note locks, and other apps may read or sync it.',
 };
-const noteEncryption = 'AES-256-GCM encrypts the note body. The file format uses ML-KEM-1024 (NIST FIPS 203), and Argon2id derives the unlock key from the passphrase. Anyone with a copy of the file can test passphrase guesses offline.';
-const notePrivacy = 'The plugin saves the note body as encrypted data. While a note is unlocked, its text is in editor memory. Use fictitious data while independent security review is pending.';
+const noteEncryption = 'New notes use Argon2id and AES-256-GCM. ML-KEM is used to open legacy notes. You can migrate them with the same passphrase. Anyone with a copy of the file can test passphrase guesses offline.';
+const notePrivacy = 'The plugin saves the note body as encrypted data. While a note is unlocked, its text is in editor memory.';
+
+function isInactivitySeconds(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
 
 export default class JustSimpleVault extends Plugin {
   private active = false;
@@ -27,12 +40,12 @@ export default class JustSimpleVault extends Plugin {
       const saved: unknown = await this.loadData();
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) this.preferences = { ...saved };
     } catch {
-      new Notice('Could not load note settings. Copying and cutting remain blocked.');
+      new Notice('Could not load note settings. Using the default settings.');
     }
     const store = new NoteStore(adapter.getBasePath());
     this.active = true;
     this.registerView(VIEW_TYPE, leaf => new VaultView(
-      leaf, store, () => this.checkPlugins(), () => this.clipboardAllowed,
+      leaf, store, () => this.checkPlugins(), () => this.clipboardAllowed, () => this.lockSettings,
     ));
     this.registerExtensions([FILE_EXTENSION], VIEW_TYPE);
     this.addCommand({
@@ -61,11 +74,24 @@ export default class JustSimpleVault extends Plugin {
     return this.preferences.allowClipboard === true;
   }
 
-  setClipboardAllowed(allowed: boolean): Promise<void> {
+  get lockSettings(): LockSettings {
+    const { inactivitySeconds, lockOnFocusLoss } = this.preferences;
+    return {
+      inactivitySeconds: isInactivitySeconds(inactivitySeconds) ? inactivitySeconds : DEFAULT_INACTIVITY_SECONDS,
+      lockOnFocusLoss: lockOnFocusLoss !== false,
+    };
+  }
+
+  updatePreferences(changes: Partial<LockSettings & { allowClipboard: boolean }>): Promise<void> {
     this.settingsWrite = this.settingsWrite.catch(() => {}).then(async () => {
-      const next = { ...this.preferences, allowClipboard: allowed };
+      const next = { ...this.preferences, ...changes };
       await this.saveData(next);
       this.preferences = next;
+      if (changes.inactivitySeconds !== undefined || changes.lockOnFocusLoss !== undefined) {
+        this.app.workspace.getLeavesOfType(VIEW_TYPE).forEach(({ view }) => {
+          if (view instanceof VaultView) view.refreshLockSettings();
+        });
+      }
     });
     return this.settingsWrite;
   }
@@ -94,8 +120,14 @@ class VaultSettings extends PluginSettingTab {
       {
         type: 'group', heading: 'Safe use', items: [
           { name: 'Dedicated vault', desc: useAlone },
-          { name: 'Locking and passphrases', desc: locking },
+          { name: 'Passphrases', desc: passphrases },
           { ...clipboard, render: setting => this.renderClipboardToggle(setting) },
+        ],
+      },
+      {
+        type: 'group', heading: 'Locking', items: [
+          { ...inactivityLock, render: setting => this.renderInactivitySeconds(setting) },
+          { ...focusLock, render: setting => this.renderFocusLockToggle(setting) },
         ],
       },
       {
@@ -111,8 +143,11 @@ class VaultSettings extends PluginSettingTab {
     this.containerEl.empty();
     new Setting(this.containerEl).setName('Safe use').setHeading();
     this.containerEl.createEl('p', { text: useAlone });
-    this.containerEl.createEl('p', { text: locking });
+    this.containerEl.createEl('p', { text: passphrases });
     this.renderClipboardToggle(new Setting(this.containerEl).setName(clipboard.name).setDesc(clipboard.desc));
+    new Setting(this.containerEl).setName('Locking').setHeading();
+    this.renderInactivitySeconds(new Setting(this.containerEl).setName(inactivityLock.name).setDesc(inactivityLock.desc));
+    this.renderFocusLockToggle(new Setting(this.containerEl).setName(focusLock.name).setDesc(focusLock.desc));
     new Setting(this.containerEl).setName('Note encryption').setHeading();
     this.containerEl.createEl('p', { text: noteEncryption });
     this.containerEl.createEl('p', { text: notePrivacy });
@@ -122,10 +157,50 @@ class VaultSettings extends PluginSettingTab {
     setting.addToggle(toggle => toggle.setValue(this.plugin.clipboardAllowed).onChange(async allowed => {
       toggle.setDisabled(true);
       try {
-        await this.plugin.setClipboardAllowed(allowed);
+        await this.plugin.updatePreferences({ allowClipboard: allowed });
       } catch {
         toggle.setValue(this.plugin.clipboardAllowed);
         new Notice('Could not save the clipboard setting.');
+      } finally {
+        toggle.setDisabled(false);
+      }
+    }));
+  }
+
+  private renderInactivitySeconds(setting: Setting): void {
+    setting.addText(text => {
+      const input = text.inputEl;
+      input.setAttrs({ type: 'number', min: '0', step: '1', 'aria-label': inactivityLock.name });
+      text.setValue(String(this.plugin.lockSettings.inactivitySeconds));
+      input.addEventListener('change', async () => {
+        const inactivitySeconds = input.valueAsNumber;
+        if (!isInactivitySeconds(inactivitySeconds)) {
+          text.setValue(String(this.plugin.lockSettings.inactivitySeconds));
+          new Notice('Enter a whole number of seconds, or 0 to turn off the timer.');
+          return;
+        }
+        text.setDisabled(true);
+        try {
+          await this.plugin.updatePreferences({ inactivitySeconds });
+          text.setValue(String(inactivitySeconds));
+        } catch {
+          text.setValue(String(this.plugin.lockSettings.inactivitySeconds));
+          new Notice('Could not save the inactivity timeout.');
+        } finally {
+          text.setDisabled(false);
+        }
+      });
+    });
+  }
+
+  private renderFocusLockToggle(setting: Setting): void {
+    setting.addToggle(toggle => toggle.setValue(this.plugin.lockSettings.lockOnFocusLoss).onChange(async lockOnFocusLoss => {
+      toggle.setDisabled(true);
+      try {
+        await this.plugin.updatePreferences({ lockOnFocusLoss });
+      } catch {
+        toggle.setValue(this.plugin.lockSettings.lockOnFocusLoss);
+        new Notice('Could not save the focus lock setting.');
       } finally {
         toggle.setDisabled(false);
       }

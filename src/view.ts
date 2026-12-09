@@ -4,17 +4,21 @@ import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import { MAX_NOTE_BYTES, openNote, VaultCryptoError } from './crypto.ts';
+import { checkEnvelope, MAX_NOTE_BYTES, openNote, prepareMigration, VaultCryptoError } from './crypto.ts';
 import { markdownPreview } from './markdown-preview.ts';
 import { FILE_EXTENSION, NoteStore } from './storage.ts';
 import { protectNoteWindow } from './window-protection.ts';
 
 export const VIEW_TYPE = 'just-simple-post-quantum-cipher-note';
-const AUTO_LOCK_MS = 30_000;
 const SAVE_DELAY_MS = 700;
 const encoder = new TextEncoder();
 type Bytes = Uint8Array<ArrayBuffer>;
 type LockMode = 'normal' | 'privacy' | 'closing';
+
+export interface LockSettings {
+  inactivitySeconds: number;
+  lockOnFocusLoss: boolean;
+}
 
 export function addPassphraseWarning(form: HTMLElement): void {
   const warning = form.createDiv({ cls: 'jsvault-passphrase-warning', attr: { role: 'note' } });
@@ -57,6 +61,7 @@ interface Session {
   recoveryPath?: string;
   sealedDraft?: Bytes;
   lastActivity: number;
+  idleFooter: HTMLLabelElement;
   progress: HTMLProgressElement;
   status: HTMLParagraphElement;
   releaseCaptureProtection?: () => void;
@@ -86,6 +91,7 @@ export class VaultView extends FileView {
     private readonly store: NoteStore,
     private readonly checkPlugins: () => Promise<string>,
     private readonly clipboardAllowed: () => boolean,
+    private readonly lockSettings: () => LockSettings,
   ) {
     super(leaf);
   }
@@ -112,7 +118,7 @@ export class VaultView extends FileView {
         this.watchWindow();
         this.watchLeaf();
       } else {
-        this.lockForPrivacy();
+        this.onFocusLost();
       }
     }));
     return Promise.resolve();
@@ -124,7 +130,7 @@ export class VaultView extends FileView {
     if (!leaf) return;
     // Obsidian updates the leaf before publishing its debounced active-leaf event.
     this.leafObserver ??= new MutationObserver(() => {
-      if (this.app.workspace.getActiveViewOfType(VaultView) !== this) this.lockForPrivacy();
+      if (this.app.workspace.getActiveViewOfType(VaultView) !== this) this.onFocusLost();
     });
     this.leafObserver.observe(leaf, { attributes: true, attributeFilter: ['class'] });
   }
@@ -136,17 +142,23 @@ export class VaultView extends FileView {
     this.watchedDocuments.add(doc);
     const stillInWindow = () => this.contentEl.ownerDocument === doc;
     this.registerDomEvent(win, 'blur', () => {
-      if (stillInWindow()) this.lockForPrivacy();
+      if (stillInWindow()) this.onFocusLost();
     });
     this.registerDomEvent(win, 'focus', () => {
       if (stillInWindow()) this.checkIdle();
     });
     this.registerDomEvent(doc, 'visibilitychange', () => {
-      if (stillInWindow() && doc.hidden) this.lockForPrivacy();
+      if (!stillInWindow()) return;
+      if (doc.hidden) this.onFocusLost();
+      else this.checkIdle();
     });
     this.registerDomEvent(win, 'pagehide', () => {
       if (stillInWindow()) void this.lock('closing');
     });
+  }
+
+  private onFocusLost(): void {
+    if (!this.session || this.lockSettings().lockOnFocusLoss) this.lockForPrivacy();
   }
 
   private lockForPrivacy(): void {
@@ -225,7 +237,7 @@ export class VaultView extends FileView {
       }
       if (saved && session.path === this.note?.path) recoveryPath = session.recoveryPath;
       session.editor.destroy();
-      session.key.destroy();
+      session.key?.destroy();
       this.session = null;
       session.releaseCaptureProtection?.();
     }
@@ -262,26 +274,40 @@ export class VaultView extends FileView {
       cls: 'jsvault-passphrase',
       attr: { type: 'password', required: '', autocomplete: 'off', maxlength: '256' },
     });
+    const legacyHint = controls.fields.createEl('p', {
+      cls: 'jsvault-hint',
+      text: 'This note uses the legacy format (v1). To edit it, migrate it with the same passphrase. Migration keeps a v1 backup beside the note.',
+      attr: { hidden: '' },
+    });
     const actions = controls.fields.createDiv({ cls: 'jsvault-actions' });
     const button = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: 'Unlock and edit' });
+    const migrate = actions.createEl('button', { type: 'submit', text: 'Unlock and migrate', attr: { hidden: '' } });
+    if (this.draft?.path !== note.path) {
+      void this.store.read(note.path).then(bytes => {
+        if (!form.isConnected || checkEnvelope(bytes) !== 1) return;
+        legacyHint.hidden = migrate.hidden = false;
+        button.setText('Unlock read-only');
+      }).catch(() => undefined);
+    }
     const warning = form.createEl('p', { cls: 'jsvault-warning' });
     void this.checkPlugins().then(message => warning.setText(message));
     form.addEventListener('submit', event => {
       event.preventDefault();
       if (this.unlocking || !pass.value) return;
+      const upgrade = event.submitter === migrate;
       const password = encoder.encode(pass.value);
       pass.value = '';
-      this.unlocking = button.disabled = true;
-      controls.showWorking('Decrypting…');
+      this.unlocking = button.disabled = migrate.disabled = true;
+      controls.showWorking(upgrade ? 'Decrypting and migrating…' : 'Decrypting…');
       const epoch = this.epoch;
-      void this.unlock(note, password, epoch)
+      void this.unlock(note, password, epoch, upgrade)
         .catch(error => {
           if (epoch === this.epoch) {
             controls.status.setText(error instanceof VaultCryptoError ? error.message : 'Could not open the encrypted note.');
           }
         }).finally(() => {
           if (epoch !== this.epoch) return;
-          this.unlocking = button.disabled = false;
+          this.unlocking = button.disabled = migrate.disabled = false;
           if (!form.isConnected) return;
           controls.restoreFields();
           if (form.ownerDocument.hasFocus()) pass.focus({ preventScroll: true });
@@ -289,37 +315,53 @@ export class VaultView extends FileView {
     });
   }
 
-  private async unlock(note: TFile, password: Bytes, epoch: number): Promise<void> {
+  private async unlock(note: TFile, password: Bytes, epoch: number, upgrade: boolean): Promise<void> {
+    const path = note.path;
     const isCurrent = () => {
       const doc = this.contentEl.ownerDocument;
-      return epoch === this.epoch && !doc.hidden && doc.hasFocus() && this.app.workspace.getActiveViewOfType(VaultView) === this;
+      return epoch === this.epoch && note.path === path && !doc.hidden && doc.hasFocus()
+        && this.app.workspace.getActiveViewOfType(VaultView) === this;
     };
     try {
       if (epoch !== this.epoch) return;
       if (!isCurrent()) throw new VaultCryptoError('Focus this note before unlocking it.');
       this.watchLeaf();
-      const path = note.path;
       const draft = this.draft?.path === path ? this.draft : null;
       const bytes = draft ? (draft.sealed ?? draft.previous) : await this.store.read(path);
       if (!isCurrent()) return;
-      const opened = await openNote(bytes, password, isCurrent);
+      const migrated = upgrade && !draft && checkEnvelope(bytes) === 1
+        ? await this.migrateNote(path, bytes, password, isCurrent)
+        : null;
+      const opened = migrated ?? await openNote(bytes, password, isCurrent);
       if (!isCurrent()) {
-        opened.key.destroy();
+        opened.key?.destroy();
         return;
       }
       try {
         this.showEditor(draft?.text ?? opened.text, {
-          path: note.path, previous: draft?.previous ?? bytes, key: opened.key, recoveryPath: draft?.recoveryPath,
+          path, previous: migrated?.ciphertext ?? draft?.previous ?? bytes, key: opened.key, recoveryPath: draft?.recoveryPath,
         }, Boolean(draft));
         this.draft = null;
       } catch (error) {
-        opened.key.destroy();
+        opened.key?.destroy();
         await this.lock();
         new Notice('Could not open the encrypted note editor.');
         throw error;
       }
     } finally {
       password.fill(0);
+    }
+  }
+
+  private async migrateNote(path: string, previous: Bytes, password: Bytes, isCurrent: () => boolean) {
+    const prepared = await prepareMigration(previous, password, isCurrent);
+    try {
+      const backup = await this.store.migrate(path, previous, prepared.ciphertext, isCurrent);
+      new Notice(`Note migrated. Your encrypted v1 backup is at "${backup}".`, 12_000);
+      return prepared;
+    } catch {
+      prepared.key.destroy();
+      throw new VaultCryptoError('Could not finish migration. Reopen the note and try again.');
     }
   }
 
@@ -336,36 +378,40 @@ export class VaultView extends FileView {
     this.watchWindow();
     this.watchLeaf();
     this.contentEl.empty();
+    const readOnly = !data.key;
     const toolbar = this.contentEl.createDiv({ cls: 'jsvault-actions' });
     const button = toolbar.createEl('button', {
-      text: 'Save & lock', attr: { title: 'Save pending changes and lock this note' },
+      text: readOnly ? 'Lock' : 'Save & lock',
+      attr: { title: readOnly ? 'Lock this note' : 'Save pending changes and lock this note' },
     });
     button.addEventListener('click', () => void this.lock());
-    toolbar.createEl('button', {
-      text: 'Save changes', attr: { title: 'Save the encrypted file and keep this note open' },
-    }).addEventListener('click', () => {
-      if (this.session?.locking) return;
-      this.recordActivity();
-      void this.save();
-    });
+    if (!readOnly) {
+      toolbar.createEl('button', {
+        text: 'Save changes', attr: { title: 'Save the encrypted file and keep this note open' },
+      }).addEventListener('click', () => {
+        if (this.session?.locking) return;
+        this.recordActivity();
+        void this.save();
+      });
+    }
     const status = this.contentEl.createEl('p', { cls: 'jsvault-status', attr: { role: 'status' } });
+    if (readOnly) status.setText('Legacy format (v1). To edit, lock the note and choose "Unlock and migrate".');
     const activity = () => { this.recordActivity(); return false; };
     const editorHost = this.contentEl.createDiv({ cls: 'jsvault-editor' });
-    const footer = this.contentEl.createEl('label', { cls: 'jsvault-idle-footer' });
-    footer.createSpan({ text: 'Time to auto-lock and save' });
-    const progress = footer.createEl('progress', {
-      cls: 'jsvault-idle-progress',
-      attr: { title: 'Locks after 30 seconds of inactivity' },
-    });
-    progress.max = AUTO_LOCK_MS;
+    const idleFooter = this.contentEl.createEl('label', { cls: 'jsvault-idle-footer' });
+    idleFooter.createSpan({ text: readOnly ? 'Time to auto-lock' : 'Time to auto-lock and save' });
+    const progress = idleFooter.createEl('progress', { cls: 'jsvault-idle-progress' });
     const state = EditorState.create({
       doc: text,
       extensions: [
         markdown({ base: markdownLanguage, addKeymap: false, completeHTMLTags: false }),
         this.usesLivePreview() ? markdownPreview : syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         EditorView.lineWrapping,
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
         EditorView.contentAttributes.of({
           'aria-label': 'Private note', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off',
+          ...(readOnly ? { tabindex: '0', 'aria-readonly': 'true' } : {}),
         }),
         EditorView.domEventHandlers({
           copy: event => !this.clipboardAllowed() && this.preventExport(event),
@@ -384,7 +430,7 @@ export class VaultView extends FileView {
         }, ...defaultKeymap, ...historyKeymap]),
         EditorState.changeFilter.of(transaction => {
           if (!transaction.docChanged) return true;
-          if (this.session?.locking) return false;
+          if (readOnly || this.session?.locking) return false;
           if (transaction.newDoc.length <= MAX_NOTE_BYTES / 3) return true;
           if (transaction.newDoc.length > MAX_NOTE_BYTES) return false;
           const next = encoder.encode(transaction.newDoc.toString());
@@ -413,11 +459,11 @@ export class VaultView extends FileView {
     }
     this.session = {
       ...data, editor, pending: null, dirty: restoredDraft, locking: null, saveFailed: restoredDraft,
-      lastActivity: Date.now(), progress, status, releaseCaptureProtection,
+      lastActivity: Date.now(), idleFooter, progress, status, releaseCaptureProtection,
     };
     if (restoredDraft) this.showSaveFailure(this.session);
     editor.focus();
-    this.checkIdle();
+    this.refreshLockSettings();
   }
 
   private preventExport(event: Event): boolean {
@@ -431,11 +477,30 @@ export class VaultView extends FileView {
     this.checkIdle();
   }
 
+  refreshLockSettings(): void {
+    const session = this.session;
+    if (!session) return;
+    const { inactivitySeconds, lockOnFocusLoss } = this.lockSettings();
+    const doc = this.contentEl.ownerDocument;
+    if (lockOnFocusLoss && (doc.hidden || !doc.hasFocus() || this.app.workspace.getActiveViewOfType(VaultView) !== this)) {
+      this.lockForPrivacy();
+      return;
+    }
+    session.idleFooter.hidden = inactivitySeconds === 0;
+    if (inactivitySeconds > 0) {
+      session.progress.max = inactivitySeconds * 1000;
+      session.progress.title = `Locks after ${inactivitySeconds} seconds of inactivity`;
+    }
+    this.checkIdle();
+  }
+
   private checkIdle(): void {
     window.clearTimeout(this.lockTimer);
     const session = this.session;
     if (!session || session.locking) return;
-    const remaining = AUTO_LOCK_MS - (Date.now() - session.lastActivity);
+    const timeout = this.lockSettings().inactivitySeconds * 1000;
+    if (timeout === 0) return;
+    const remaining = timeout - (Date.now() - session.lastActivity);
     if (remaining <= 0) {
       void this.lock('privacy');
       return;
@@ -446,21 +511,22 @@ export class VaultView extends FileView {
 
   private async save(): Promise<boolean> {
     const session = this.session;
-    if (!session) return true;
+    if (!session?.key) return true;
+    const { key } = session;
     while (session.pending || session.dirty) {
-      session.pending ??= this.saveSnapshot(session).finally(() => { session.pending = null; });
+      session.pending ??= this.saveSnapshot(session, key).finally(() => { session.pending = null; });
       if (!await session.pending) return false;
     }
     this.checkIdle();
     return true;
   }
 
-  private async saveSnapshot(session: Session): Promise<boolean> {
+  private async saveSnapshot(session: Session, key: NonNullable<Session['key']>): Promise<boolean> {
     session.dirty = false;
     const doc = session.editor.state.doc;
-    let ciphertext: Awaited<ReturnType<Session['key']['seal']>> | undefined;
+    let ciphertext: Awaited<ReturnType<typeof key.seal>> | undefined;
     try {
-      ciphertext = await session.key.seal(encoder.encode(doc.toString()));
+      ciphertext = await key.seal(encoder.encode(doc.toString()));
       try {
         await this.store.save(session.recoveryPath ?? session.path, ciphertext, session.previous);
       } catch (error) {
@@ -489,6 +555,6 @@ export class VaultView extends FileView {
 
   private showSaveFailure(session: Session): void {
     session.status.addClass('jsvault-warning');
-    session.status.setText('Changes are unsaved. Retry with Save changes or Save & lock before closing the note. It still locks after 30 seconds of inactivity.');
+    session.status.setText('Changes are unsaved. Retry with Save changes or Save & lock before closing the note.');
   }
 }
