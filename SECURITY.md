@@ -47,6 +47,12 @@ Opening a v1 note presents a read-only option and a separate migration action. M
 
 The store syncs and checks the staged v2 file, writes and verifies an exact encrypted v1 backup beside the note, then replaces the source at the same path. It checks for changes to the source before backing up and again immediately before replacement. If migration is interrupted after the backup is written and before replacement, both the original v1 note and its backup are available. The process writes ciphertext to disk throughout.
 
+## Passphrase change
+
+Changing a passphrase authenticates and decrypts the note in memory with the current passphrase, derives a new key from the new passphrase and a new random salt, seals the original UTF-8 bytes as v2, and verifies that the new ciphertext opens to those exact bytes. A v1 note becomes v2 in the same step.
+
+The store syncs and checks the staged file and replaces the source at the same path if it is unchanged. Cancellation or an error before replacement leaves the source as it was. The plugin leaves no copy sealed with the previous passphrase. Copies made earlier, including backups, sync history, and v1 migration backups, still open with it. Data remnants on the storage device are outside the plugin's control.
+
 ## Files, memory, and threat model
 
 - On save, the plugin creates a temporary file with restrictive permissions and writes encrypted bytes to it. After writing and syncing the temporary file, it replaces the previous file with `rename`. Initial creation uses a hard link to publish the complete file without replacing an existing file of the same name. This requires a local file system that supports hard links, such as NTFS. Recovery copies created by the plugin are encrypted.
@@ -59,7 +65,7 @@ The store syncs and checks the staged v2 file, writes and verifies an exact encr
 - The operating system can page memory, hibernate, or produce memory dumps. A compromised process or malicious plugin with access to the session can try to capture input or visible content. A dedicated vault reduces exposure while sharing Obsidian's execution environment. [Obsidian plugin security](https://obsidian.md/help/plugin-security).
 - The clipboard setting controls copy and cut events in the editor. When enabled, text can persist in the system clipboard or its history after locking, and other apps may read or sync it.
 - File names, locations, timestamps, and approximate sizes are visible. Authenticated encryption detects modifications to the file. An attacker with write access can delete it or restore a previously valid encrypted version.
-- Encrypted notes use `.md_`. Passphrase recovery and passphrase changes are outside the current scope.
+- Encrypted notes use `.md_`. Passphrase recovery is outside the current scope.
 - The plugin creates empty encrypted `.md_` files and leaves ordinary `.md` notes to Obsidian. Backups, sync history, trash, cached metadata, and File Recovery snapshots can retain readable data from ordinary Markdown notes.
 
 ## Local forced-close testing

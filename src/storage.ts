@@ -6,8 +6,8 @@ import { checkEnvelope, MAX_FILE_BYTES, type SealedNote } from './crypto.ts';
 export const FILE_EXTENSION = 'md_';
 type Bytes = Uint8Array<ArrayBuffer>;
 
-interface Migration {
-  backup: string;
+interface Replacement {
+  backup?: string;
   isCurrent: () => boolean;
 }
 
@@ -75,6 +75,14 @@ export class NoteStore {
     return join(dirname(path), backupName).split(sep).join('/');
   }
 
+  // Older copies keep the previous passphrase, so this leaves none beside the note.
+  async replace(path: string, previous: Bytes, ciphertext: SealedNote, isCurrent: () => boolean): Promise<void> {
+    checkEnvelope(previous);
+    if (checkEnvelope(ciphertext) !== 2) throw new Error('Expected a current-format replacement.');
+    const target = await this.target(path);
+    await this.queueWrite(target, () => this.writeTarget(target, ciphertext, previous, { isCurrent }));
+  }
+
   private async queueWrite(target: string, write: () => Promise<void>): Promise<void> {
     const operation = (this.writes.get(target) ?? Promise.resolve())
       .catch(() => undefined)
@@ -92,7 +100,7 @@ export class NoteStore {
     if (!Buffer.from(previous).equals(current)) throw new Error('The note changed outside the editor.');
   }
 
-  private async writeTarget(target: string, ciphertext: Bytes, previous?: Bytes, migration?: Migration): Promise<void> {
+  private async writeTarget(target: string, ciphertext: Bytes, previous?: Bytes, replacement?: Replacement): Promise<void> {
     const temporary = join(dirname(target), `.${FILE_EXTENSION}-${randomUUID()}.tmp`);
     const file = await open(temporary, 'wx', 0o600);
     try {
@@ -103,17 +111,19 @@ export class NoteStore {
         await file.close();
       }
       if (previous) {
-        if (migration) {
+        if (replacement) {
           await this.checkUnchanged(target, previous);
           if (!Buffer.from(ciphertext).equals(await this.readTarget(temporary))) {
             throw new Error('Could not verify the staged encrypted note.');
           }
-          if (!migration.isCurrent()) throw new Error('Migration canceled.');
-          await this.writeTarget(migration.backup, previous);
-          await this.checkUnchanged(migration.backup, previous);
+          if (!replacement.isCurrent()) throw new Error('Replacement canceled.');
+          if (replacement.backup) {
+            await this.writeTarget(replacement.backup, previous);
+            await this.checkUnchanged(replacement.backup, previous);
+          }
         }
         await this.checkUnchanged(target, previous);
-        if (migration && !migration.isCurrent()) throw new Error('Migration canceled.');
+        if (replacement && !replacement.isCurrent()) throw new Error('Replacement canceled.');
         await rename(temporary, target);
       } else {
         // Publish the completed file without overwriting a concurrent creation.

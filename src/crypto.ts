@@ -208,72 +208,94 @@ export async function createNote(password: Bytes): Promise<SealedNote> {
   }
 }
 
-export async function openNote(
+// Clears the passphrase as soon as the key is derived.
+async function openBytes(
   file: Bytes, password: Bytes, isCurrent?: () => boolean,
-): Promise<{ key: NoteKey | null; text: string }> {
+): Promise<{ key: NoteKey | null; plain: Bytes }> {
   let key: NoteKey | undefined;
-  let plain: Bytes | undefined;
   try {
     const version = checkEnvelope(file);
     checkUnlock(isCurrent);
     const derived = await passwordKey(password, file.subarray(saltStart, saltEnd));
     password.fill(0);
     checkUnlock(isCurrent);
-    if (version === 1) {
-      plain = await decryptLegacy(file, derived, isCurrent);
-    } else {
-      key = new NoteKey(file.slice(0, saltEnd), derived);
-      plain = await key.decrypt(file);
-    }
-    checkUnlock(isCurrent);
-    return { key: key ?? null, text: decode(plain) };
+    if (version === 1) return { key: null, plain: await decryptLegacy(file, derived, isCurrent) };
+    key = new NoteKey(file.slice(0, saltEnd), derived);
+    return { key, plain: await key.decrypt(file) };
   } catch (error) {
     key?.destroy();
     if (error instanceof VaultCryptoError) throw error;
     throw new VaultCryptoError('Incorrect passphrase or damaged encrypted file.');
   } finally {
     password.fill(0);
+  }
+}
+
+export async function openNote(
+  file: Bytes, password: Bytes, isCurrent?: () => boolean,
+): Promise<{ key: NoteKey | null; text: string }> {
+  const { key, plain } = await openBytes(file, password, isCurrent);
+  try {
+    checkUnlock(isCurrent);
+    return { key, text: decode(plain) };
+  } catch (error) {
+    key?.destroy();
+    if (error instanceof VaultCryptoError) throw error;
+    throw new VaultCryptoError('Incorrect passphrase or damaged encrypted file.');
+  } finally {
+    plain.fill(0);
+  }
+}
+
+// Seals the note in the current format with a new salt and key, and verifies the result.
+async function reencrypt(
+  file: Bytes, password: Bytes, newPassword: Bytes, isCurrent?: () => boolean,
+): Promise<{ key: NoteKey; text: string; ciphertext: SealedNote }> {
+  let key: NoteKey | undefined;
+  let plain: Bytes | undefined;
+  let verified: Bytes | undefined;
+  try {
+    const opened = await openBytes(file, password, isCurrent);
+    opened.key?.destroy();
+    plain = opened.plain;
+    const text = decode(plain);
+    checkUnlock(isCurrent);
+    key = await newNoteKey(newPassword);
+    newPassword.fill(0);
+    checkUnlock(isCurrent);
+    const ciphertext = await key.seal(plain.slice());
+    const reopened = verified = await key.decrypt(ciphertext);
+    checkUnlock(isCurrent);
+    if (plain.length !== reopened.length || !plain.every((byte, index) => byte === reopened[index])) {
+      throw new VaultCryptoError('Could not verify the encrypted note.');
+    }
+    return { key, text, ciphertext };
+  } catch (error) {
+    key?.destroy();
+    if (error instanceof VaultCryptoError) throw error;
+    throw new VaultCryptoError('Could not prepare the encrypted note.');
+  } finally {
+    password.fill(0);
+    newPassword.fill(0);
     plain?.fill(0);
+    verified?.fill(0);
   }
 }
 
 export async function prepareMigration(
   file: Bytes, password: Bytes, isCurrent?: () => boolean,
 ): Promise<{ key: NoteKey; text: string; ciphertext: SealedNote }> {
-  let key: NoteKey | undefined;
-  let plain: Bytes | undefined;
-  let verified: Bytes | undefined;
-  try {
-    if (checkEnvelope(file) !== 1) throw new VaultCryptoError('Only legacy format (v1) notes can be migrated.');
-    checkUnlock(isCurrent);
-    let text: string;
-    try {
-      const derived = await passwordKey(password, file.subarray(saltStart, saltEnd));
-      checkUnlock(isCurrent);
-      plain = await decryptLegacy(file, derived, isCurrent);
-      text = decode(plain);
-    } catch (error) {
-      if (error instanceof VaultCryptoError) throw error;
-      throw new VaultCryptoError('Incorrect passphrase or damaged encrypted file.');
-    }
-    checkUnlock(isCurrent);
-    key = await newNoteKey(password);
+  if (checkEnvelope(file) !== 1) {
     password.fill(0);
-    checkUnlock(isCurrent);
-    const ciphertext = await key.seal(plain.slice());
-    const reopened = verified = await key.decrypt(ciphertext);
-    checkUnlock(isCurrent);
-    if (plain.length !== reopened.length || !plain.every((byte, index) => byte === reopened[index])) {
-      throw new VaultCryptoError('Could not verify the migrated note.');
-    }
-    return { key, text, ciphertext };
-  } catch (error) {
-    key?.destroy();
-    if (error instanceof VaultCryptoError) throw error;
-    throw new VaultCryptoError('Could not prepare the migrated note.');
-  } finally {
-    password.fill(0);
-    plain?.fill(0);
-    verified?.fill(0);
+    throw new VaultCryptoError('Only legacy format (v1) notes can be migrated.');
   }
+  return reencrypt(file, password, password.slice(), isCurrent);
+}
+
+export async function changePassphrase(
+  file: Bytes, password: Bytes, newPassword: Bytes, isCurrent?: () => boolean,
+): Promise<SealedNote> {
+  const { key, ciphertext } = await reencrypt(file, password, newPassword, isCurrent);
+  key.destroy();
+  return ciphertext;
 }

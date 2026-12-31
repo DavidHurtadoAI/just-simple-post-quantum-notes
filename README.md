@@ -41,6 +41,16 @@ Use a long, unpredictable passphrase. The 20-character minimum is a basic check.
 
 When you create a note, the passphrase meter checks for common words and patterns locally. Its labels, colored bars, and tips show how hard the phrase appears to guess. Personal information and familiar phrases can make a passphrase easier to guess than the meter estimates.
 
+### Change a note's passphrase
+
+1. Choose "Change passphrase" on the note's unlock screen or in its editor. From the editor, the plugin first saves and locks the note.
+2. Enter the current passphrase, then the new one twice. The new passphrase has the same 20-character minimum and strength meter.
+3. Keep the dialog open until it finishes. The plugin encrypts the whole note again with a key derived from the new passphrase, verifies the result, and only then replaces the file. If you cancel or something fails, the file stays as it was and opens with the current passphrase.
+
+**Older copies keep the old passphrase.** Backups, sync history, and `V1-backup-….md_` files made before the change still open with it. If someone may know the old passphrase, delete those copies and treat the secrets in the note as exposed.
+
+Changing the passphrase of a legacy (v1) note also saves it in the current format, without a v1 backup. Update the plugin to 0.5.0 or later on your other devices first.
+
 ## Why unlocking can take a while
 
 Before opening a note, Argon2id turns your passphrase into a key. Each attempt uses 256 MiB of working memory and makes three passes through that memory. Someone who has a copy of your encrypted file must do that work for each passphrase they try. Trying many guesses in parallel takes more memory. A long, unpredictable passphrase still matters because a good guess can work on the first attempt.
