@@ -92,6 +92,7 @@ export class VaultView extends FileView {
     private readonly checkPlugins: () => Promise<string>,
     private readonly clipboardAllowed: () => boolean,
     private readonly lockSettings: () => LockSettings,
+    private readonly changePassphrase: (note: TFile) => void,
   ) {
     super(leaf);
   }
@@ -244,6 +245,13 @@ export class VaultView extends FileView {
     this.showLocked(recoveryPath);
   }
 
+  // Reports whether the file on disk holds every edit made in this view.
+  async lockSaved(): Promise<boolean> {
+    const session = this.session;
+    await this.lock();
+    return !this.session && !this.draft && !session?.recoveryPath;
+  }
+
   private showLocked(recoveryPath?: string): void {
     for (const input of this.contentEl.querySelectorAll('input')) input.value = '';
     this.contentEl.empty();
@@ -282,6 +290,8 @@ export class VaultView extends FileView {
     const actions = controls.fields.createDiv({ cls: 'jsvault-actions' });
     const button = actions.createEl('button', { type: 'submit', cls: 'mod-cta', text: 'Unlock and edit' });
     const migrate = actions.createEl('button', { type: 'submit', text: 'Unlock and migrate', attr: { hidden: '' } });
+    actions.createEl('button', { type: 'button', text: 'Change passphrase' })
+      .addEventListener('click', () => this.changePassphrase(note));
     if (this.draft?.path !== note.path) {
       void this.store.read(note.path).then(bytes => {
         if (!form.isConnected || checkEnvelope(bytes) !== 1) return;
@@ -392,6 +402,11 @@ export class VaultView extends FileView {
         if (this.session?.locking) return;
         this.recordActivity();
         void this.save();
+      });
+      toolbar.createEl('button', {
+        text: 'Change passphrase', attr: { title: 'Save and lock this note, then choose a new passphrase' },
+      }).addEventListener('click', () => {
+        if (this.note && !this.session?.locking) this.changePassphrase(this.note);
       });
     }
     const status = this.contentEl.createEl('p', { cls: 'jsvault-status', attr: { role: 'status' } });
